@@ -106,6 +106,7 @@
         <button class="rc-bigbtn" data-go="find"><span class="ic">🔎</span><span><span class="t">Find a customer</span><span class="s">Name, phone, address or W.O. # — change or cancel a booking</span></span></button>
         <button class="rc-bigbtn" data-go="asks"><span class="ic">💬</span><span><span class="t">Customer asks…</span><span class="s">Prices and the standard answers</span></span></button>
       </div>
+      <div class="rc-list rc-work" id="rc-work">${workSection()}</div>
       ${h.quotes.length ? `<div class="rc-list"><h3>Quotes to call back</h3>${h.quotes.map((q) => `
         <div class="rc-row"><span class="rc-pill">Quote</span><b>${esc(q.customer || q.phone || 'No name')}</b>
           <span class="muted">${esc(q.summary)}${q.address ? ' · ' + esc(q.address) : ''}</span><span class="sp"></span>
@@ -115,6 +116,93 @@
       <div class="rc-list"><h3>What I booked recently</h3>
         ${h.recent.map(jobRow).join('') || '<p class="muted">Nothing yet — press <b>New call</b> when the phone rings.</p>'}</div>
     </div>`;
+    loadWork();
+  }
+
+  // ---------- workload calendar (home) ----------
+  // A month at a glance: how busy each day is for the crew, what kind of work, what still needs a driver,
+  // and snow call-outs. Pick a day to see every work order on it.
+  const TYPE_ICON = Object.fromEntries(window.FORMS.TYPE_KEYS.map((k) => [k, window.FORMS.typeInfo(k).icon]));
+  const wk = { month: '', data: {}, pick: '', dayInfo: null };
+  const monthName = (m) => new Date(m + '-15T12:00:00Z').toLocaleDateString('en-CA', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); const t = new Date(Date.UTC(y, mo - 1 + n, 1)); return t.toISOString().slice(0, 7); };
+  const crewSize = () => Math.max(1, (state.drivers || []).filter((d) => d.kind !== 'labourer' && d.active !== 0).length);
+
+  async function loadWork() {
+    if (!wk.month) wk.month = state.today.slice(0, 7);
+    if (!wk.pick) wk.pick = state.today;
+    // The grid shows whole weeks, so it can reach into the months either side.
+    const months = [shiftMonth(wk.month, -1), wk.month, shiftMonth(wk.month, 1)];
+    const parts = await Promise.all(months.map((m) => api('/calendar?month=' + m).catch(() => ({}))));
+    wk.data = Object.assign({}, ...parts);
+    wk.dayInfo = await api('/reception/day?date=' + wk.pick).catch(() => null);
+    const el = $('#rc-work');
+    if (el) el.innerHTML = workSection();
+  }
+
+  function workSection() {
+    if (!wk.month) return '<h3>Workload</h3><p class="muted">Loading the calendar…</p>';
+    const crew = crewSize();
+    const first = wk.month + '-01';
+    const start = addDays(first, -((new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7)); // the Monday on or before the 1st
+    const cells = [];
+    for (let i = 0; i < 42; i++) {
+      const d = addDays(start, i);
+      if (i === 35 && d.slice(0, 7) !== wk.month) break; // 5 weeks are enough
+      const c = wk.data[d] || {};
+      const n = c.total || 0;
+      const ratio = n / crew;
+      const level = !n ? 'free' : ratio < 0.7 ? 'ok' : ratio < 1 ? 'busy' : 'full';
+      const types = Object.entries(c.types || {}).sort((a, b) => b[1] - a[1]);
+      cells.push(`<button type="button" class="wk-day ${level}${d.slice(0, 7) !== wk.month ? ' other' : ''}${d === state.today ? ' today' : ''}${d === wk.pick ? ' pick' : ''}${d < state.today ? ' past' : ''}"
+          data-wday="${d}" aria-label="${esc(dayName(d))}: ${n} job${n === 1 ? '' : 's'}">
+        <span class="wk-top"><b>${Number(d.slice(8))}</b>${c.snow ? '<span class="wk-snow" title="Snow call-out">❄</span>' : ''}</span>
+        ${n ? `<span class="wk-n">${n} job${n === 1 ? '' : 's'}</span>
+          <span class="wk-bar"><i style="width:${Math.min(100, Math.round(ratio * 100))}%"></i></span>
+          <span class="wk-types">${types.slice(0, 4).map(([k, v]) => `<span>${TYPE_ICON[k] || '•'}${v}</span>`).join('')}</span>
+          ${c.unassigned && d >= state.today ? `<span class="wk-warn">${c.unassigned} need${c.unassigned === 1 ? 's' : ''} a driver</span>` : ''}` : ''}
+      </button>`);
+    }
+    return `<div class="wk-head"><h3>Workload</h3><span class="sp"></span>
+        <button type="button" class="btn tiny" data-wm="-1" aria-label="Previous month">‹</button>
+        <b class="wk-month">${esc(monthName(wk.month))}</b>
+        <button type="button" class="btn tiny" data-wm="1" aria-label="Next month">›</button>
+        ${wk.month !== state.today.slice(0, 7) || wk.pick !== state.today ? '<button type="button" class="btn tiny" data-wm="0">Today</button>' : ''}</div>
+      <div class="muted small wk-key"><span class="rc-key ok"></span> room <span class="rc-key busy"></span> busy <span class="rc-key full"></span> full, for ${crew} driver${crew === 1 ? '' : 's'} ·
+        ${Object.entries({ haul: 'aggregate', septic: 'septic', bin: 'bins', toilet: 'toilets', float: 'floats', site: 'our sites' }).map(([k, l]) => `${TYPE_ICON[k]} ${l}`).join(' · ')} · ❄ snow call</div>
+      <div class="wk-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => `<span class="wh">${w}</span>`).join('')}${cells.join('')}</div>
+      <div class="wk-dayinfo">${dayPanel()}</div>`;
+  }
+
+  function dayPanel() {
+    const info = wk.dayInfo;
+    if (!info || info.date !== wk.pick) return '<p class="muted">Loading…</p>';
+    const jobs = info.jobs;
+    const c = wk.data[wk.pick] || {};
+    const open = jobs.filter((j) => j.status !== 'complete');
+    const waiting = jobs.filter((j) => j.plain.text === 'Waiting for dispatch').length;
+    const bits = [`${jobs.length} job${jobs.length === 1 ? '' : 's'}`];
+    if (c.loads) bits.push(`${c.loads} load${c.loads === 1 ? '' : 's'} planned`);
+    if (jobs.length && !open.length) bits.push('all done ✓');
+    else if (waiting) bits.push(`${waiting} waiting for dispatch`);
+    // The address, with the town added only when the address doesn't already end with it.
+    const place = (j) => (j.municipality && !String(j.to_location || '').toLowerCase().includes(j.municipality.toLowerCase())
+      ? [j.to_location, j.municipality].filter(Boolean).join(', ') : j.to_location || '');
+    const slot = (s) => ({ first: 'First thing', am: 'Morning', pm: 'Afternoon' }[s] || 'Any time');
+    const row = (j) => `<div class="rc-row wk-job ${j.status}">
+        <span class="rc-pill">${esc(slot(j.time_slot))}</span>
+        <span class="wk-ic" title="${esc(j.type_name)}">${TYPE_ICON[j.job_type] || '•'}</span>
+        <span class="wk-what"><span><b>${esc(j.customer || j.to_location || 'No name')}</b> <span class="muted">#${j.id}</span></span>
+          <span class="muted small">${esc(j.summary || j.type_name)}${place(j) ? ' · ' + esc(place(j)) : ''}</span></span>
+        <span class="wk-crew">${j.crew.length ? j.crew.map((p) => `${esc(p.name)}${p.truck ? ` <span class="muted">· ${esc(p.truck)}</span>` : ''}`).join('<br>') : '<span class="muted">No one yet</span>'}</span>
+        <span class="rc-pill ${{ green: 'g', yellow: 'y' }[j.plain.tone] || ''}">${esc(j.plain.text)}</span>
+        <span class="wk-btns">${j.status === 'open' ? `<button class="btn tiny" data-edit="${j.id}">Change</button>` : ''}
+        <a class="btn tiny" href="/print/${j.id}" target="_blank" rel="noopener">Print</a></span></div>`;
+    return `<div class="wk-dayhead"><h4>${esc(dayName(wk.pick))}</h4><span class="muted">${esc(bits.join(' · '))}</span><span class="sp"></span>
+        ${wk.pick >= state.today ? `<button type="button" class="btn tiny primary" data-book-day="${wk.pick}">📞 Book a job this day</button>` : ''}</div>
+      ${info.snow.map((s) => `<div class="rc-row wk-snowrow"><span class="rc-pill">❄ Snow call</span><b>${esc(s.place || 'Snow call-out')}</b>
+        <span class="muted">start ${esc(s.start_time)} · ${s.coming} coming</span></div>`).join('')}
+      ${jobs.map(row).join('') || (info.snow.length ? '' : '<p class="muted">Nothing booked this day.</p>')}`;
   }
 
   function jobRow(j) {
@@ -737,12 +825,26 @@
   // One click handler for the whole reception view.
   document.addEventListener('click', async (e) => {
     if (!document.body.classList.contains('reception')) return;
-    const el = e.target.closest('[data-xset],[data-tq],[data-pay],[data-go],[data-mode],[data-svc],[data-set],[data-step],[data-day],[data-next],[data-back],[data-step-to],[data-book],[data-draft],[data-save-quote],[data-pin],[data-use-match],[data-quote],[data-drop-quote],[data-edit],[data-cancel],[data-again],[data-cust-jobs],[data-call-for],[data-find-back]');
+    const el = e.target.closest('[data-xset],[data-tq],[data-pay],[data-go],[data-mode],[data-svc],[data-set],[data-step],[data-day],[data-next],[data-back],[data-step-to],[data-book],[data-draft],[data-save-quote],[data-pin],[data-use-match],[data-quote],[data-drop-quote],[data-edit],[data-cancel],[data-again],[data-cust-jobs],[data-call-for],[data-find-back],[data-wday],[data-wm],[data-book-day]');
     if (!el || !root().contains(el)) return;
     const ds = el.dataset;
     try {
       if (ds.xset) { W.x[ds.xset] = W.x[ds.xset] === ds.val ? '' : ds.val; return renderCall(); }
       if (ds.go) return go(ds.go);
+      if (ds.wday) {
+        wk.pick = ds.wday;
+        if (ds.wday.slice(0, 7) !== wk.month) { wk.month = ds.wday.slice(0, 7); return loadWork(); }
+        $('#rc-work').innerHTML = workSection();
+        wk.dayInfo = await api('/reception/day?date=' + wk.pick);
+        if ($('#rc-work')) $('#rc-work').innerHTML = workSection();
+        return;
+      }
+      if (ds.wm) {
+        const n = Number(ds.wm);
+        if (!n) { wk.month = state.today.slice(0, 7); wk.pick = state.today; } else wk.month = shiftMonth(wk.month, n);
+        return loadWork();
+      }
+      if (ds.bookDay) { go('call'); W.day = ds.bookDay; return renderCall(); }
       if (ds.mode) { store.set('mode', ds.mode); return renderCall(); }
       if (ds.svc) { W.svc = ds.svc; W.error = ''; if (ds.svc === 'haul' && !W.f.material) W.f.material = ''; return renderCall(); }
       if (ds.set) {

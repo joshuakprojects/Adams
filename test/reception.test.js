@@ -79,3 +79,24 @@ test('plain-words status', () => {
   assert.equal(plainStatus({ status: 'open', assignments: [{ status: 'sent' }] }).text, 'Driver texted');
   assert.equal(plainStatus({ status: 'complete', assignments: [] }).text, 'Done ✓');
 });
+
+test('reception workload calendar: busy days, who still needs a driver, and everything on a day', async (t) => {
+  const { d, dave, api } = await app(t);
+  const truck = await d.saveTruck({ unit: 'T12', kind: 'Triaxle' });
+  await d.saveJob({ ...gravel, scheduled_date: '2026-11-12', time_slot: 'pm', assignments: [{ driver_id: dave.id, truck_id: truck.id }] });
+  await d.saveJob({ ...gravel, customer: 'Early Bird', loads_planned: 2, scheduled_date: '2026-11-12', time_slot: 'first' });
+  const gone = (await d.saveJob({ ...gravel, customer: 'Cancelled Co', scheduled_date: '2026-11-12' })).job;
+  await d.cancelJob(gone.id);
+
+  const cal = (await api('GET', '/calendar?month=2026-11')).body;
+  assert.equal(cal['2026-11-12'].total, 2);
+  assert.equal(cal['2026-11-12'].unassigned, 1, 'one job has nobody on it yet');
+  assert.equal(cal['2026-11-12'].loads, 5);
+
+  const day = (await api('GET', '/reception/day?date=2026-11-12')).body;
+  assert.deepEqual(day.jobs.map((j) => j.customer), ['Early Bird', 'Lake Cottage'], 'first thing before the afternoon; cancelled left out');
+  assert.deepEqual(day.jobs[1].crew, [{ name: 'Dave Thompson', truck: 'T12', kind: 'driver' }]);
+  assert.equal(day.jobs[0].plain.text, 'Waiting for dispatch');
+  assert.deepEqual(day.snow, []);
+  assert.equal((await api('GET', '/reception/day?date=soon')).status, 400);
+});

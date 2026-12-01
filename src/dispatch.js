@@ -284,19 +284,27 @@ function createDispatch(db, { send = sms.sendSms, today = todayIn, nowHm = nowHm
   }
 
   // ---------- calendar ----------
-  /** Job counts per day for a month ('YYYY-MM'): { 'YYYY-MM-DD': { total, open, done, drafts } }. Cancelled jobs aren't counted. */
+  /** Job counts per day for a month ('YYYY-MM'):
+   *  { 'YYYY-MM-DD': { total, open, done, drafts, unassigned, loads, types, snow } }. Cancelled jobs aren't counted.
+   *  unassigned: open, finished work orders nobody is on yet. loads: planned loads. snow: snow call-outs that day. */
   async function calendar(month) {
     if (!/^\d{4}-\d{2}$/.test(String(month))) throw new ValidationError('Month must look like 2026-11');
-    const rows = await db.all(`SELECT scheduled_date, status, draft, job_type FROM jobs WHERE scheduled_date >= ? AND scheduled_date <= ? AND status <> 'cancelled'`,
-      `${month}-01`, `${month}-31`);
+    const rows = await db.all(`SELECT j.scheduled_date, j.status, j.draft, j.job_type, j.loads_planned,
+        (SELECT COUNT(*) FROM assignments a WHERE a.job_id = j.id AND a.status <> 'cancelled') AS crew
+      FROM jobs j WHERE j.scheduled_date >= ? AND j.scheduled_date <= ? AND j.status <> 'cancelled'`, `${month}-01`, `${month}-31`);
     const out = {};
+    const day = (k) => (out[k] = out[k] || { total: 0, open: 0, done: 0, drafts: 0, unassigned: 0, loads: 0, types: {}, snow: 0 });
     for (const r of rows) {
-      const d = (out[r.scheduled_date] = out[r.scheduled_date] || { total: 0, open: 0, done: 0, drafts: 0, types: {} });
+      const d = day(r.scheduled_date);
       d.total++;
       d.types[r.job_type] = (d.types[r.job_type] || 0) + 1;
+      d.loads += Number(r.loads_planned) || 0;
       if (r.status === 'complete') d.done++; else d.open++;
       if (Number(r.draft)) d.drafts++;
+      else if (r.status !== 'complete' && !Number(r.crew)) d.unassigned++;
     }
+    const snow = await db.all("SELECT day, COUNT(*) AS n FROM snow_calls WHERE day >= ? AND day <= ? AND status <> 'cancelled' GROUP BY day", `${month}-01`, `${month}-31`);
+    for (const s of snow) day(s.day).snow = Number(s.n);
     return out;
   }
 
