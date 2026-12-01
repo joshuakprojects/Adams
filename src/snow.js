@@ -2,8 +2,8 @@
  * Snow call-outs: the overnight person presses one button and every shoveler is phoned (and texted) at their own
  * call-ahead time before the start, e.g. start 4:00 AM → Bob (60 min ahead) is called at 3:00, Sue (30 min) at 3:30.
  *
- * The call is a computer voice through Twilio: "Adams Bros snow call. Start at 4 AM at the yard. Press 1 if you're
- * coming, 2 if you can't." Pressing a key (or texting back 1 / 2) marks them coming or not. No answer: called again
+ * The call is a voice through Twilio: "Wakey wakey, eggs and bakey! Are you available to shovel this morning? Start at
+ * 4 AM. Report to the yard. Press 1 for yes. Press 2 for no." The dispatcher can type their own opening instead (script) Pressing a key (or texting back 1 / 2) marks them coming or not. No answer: called again
  * 5 minutes later, up to 3 calls. Each person also gets a text with the details. When everyone is done, the
  * results are texted to the numbers given when the call-out started.
  *
@@ -75,7 +75,7 @@ function createSnow(db, {
   }
 
   // ---------- starting a call-out ----------
-  /** { day, time, place, note, mode: 'ahead' | 'now', notify: [phones] } */
+  /** { day, time, place, note, script, mode: 'ahead' | 'now', notify: [phones] }. script: the dispatcher's own opening line(s). */
   async function start(input, userName = '') {
     if (await current()) throw new SnowError('A snow call is already running. Finish or cancel it first.');
     const day = String(input.day || '');
@@ -85,6 +85,7 @@ function createSnow(db, {
     if (startAt.getTime() < now().getTime() - 60 * 60e3) throw new SnowError('That start time has already passed');
     const place = String(input.place || '').trim().slice(0, 120) || 'the yard';
     const note = String(input.note || '').trim().slice(0, 160);
+    const script = String(input.script || '').replace(/\s+/g, ' ').trim().slice(0, 300);
     const mode = input.mode === 'now' ? 'now' : 'ahead';
     const notify = [...new Set((Array.isArray(input.notify) ? input.notify : String(input.notify || '').split(/[\n,;]+/)).map(sms.normalizePhone).filter(Boolean))].slice(0, 5);
     let people = await listShovelers();
@@ -95,8 +96,8 @@ function createSnow(db, {
       people = people.filter((p) => pick.has(p.id));
       if (!people.length) throw new SnowError('Tick at least one shoveler to call');
     }
-    const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, note, mode, notify, status, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?)`, day, time, sqlTime(startAt), place, note, mode, JSON.stringify(notify), String(userName).slice(0, 80));
+    const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, note, script, mode, notify, status, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`, day, time, sqlTime(startAt), place, note, script, mode, JSON.stringify(notify), String(userName).slice(0, 80));
     const callId = Number(r.lastInsertRowid);
     await record(callId);
     for (const p of people) {
@@ -145,10 +146,10 @@ function createSnow(db, {
   }
 
   // ---------- calling ----------
-  const message = (c) => `Adams Bros snow call. Start at ${sayTime(c.start_time)} at ${c.place}.${c.note ? ' ' + c.note + '.' : ''}`;
+  const message = (c) => parts(c).main.join(' ');
   // Everything the call can say, in parts: each part is its own recording, so the usual ones are reused forever.
   const parts = (c) => ({
-    main: [PHRASES.intro, PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : []), PHRASES.press],
+    main: [c.script ? PHRASES.script(c.script) : PHRASES.intro, PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : []), PHRASES.press],
     coming: [PHRASES.coming, PHRASES.start(c.start_time), PHRASES.place(c.place)],
     not_coming: [PHRASES.not_coming],
     no_answer: [PHRASES.no_answer],
@@ -192,7 +193,7 @@ function createSnow(db, {
   async function placeCall(person, call) {
     const token = person.token;
     if (!live) {
-      console.log(`[Snow call not live — would phone ${person.phone} (${person.name}): ${message(call)} Press 1 / 2]`);
+      console.log(`[Snow call not live — would phone ${person.phone} (${person.name}): ${message(call)}]`);
       return { sid: 'local-' + crypto.randomBytes(4).toString('hex') };
     }
     const base = publicUrl.replace(/\/$/, '');

@@ -9,7 +9,7 @@
   let data = null;
   let timer = null;
   let editing = null; // shoveler id being edited, or 'new'
-  const form = { day: '', time: '04:00', dayTouched: false, place: '', note: '', mode: 'ahead', pick: null, notify: '', confirm: false };
+  const form = { day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', pick: null, notify: '', confirm: false };
 
   const TZ = 'America/Toronto';
   const QUICK = ['04:00', '04:30', '05:00', '05:30', '06:00'];
@@ -42,6 +42,18 @@
     clearInterval(timer);
     timer = setInterval(() => { if (A.state.tab === 'snow' && !document.hidden && data?.current) load().catch(() => {}); }, 8000);
   }
+  // What the phone call will say, word for word: the opening (the dispatcher's own, or the usual one),
+  // the start time and place, the note, then which key to press. Matches parts().main in src/snow.js.
+  const punct = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
+  function callWords() {
+    const p = data.phrases || { intro: '', press: 'Press 1 for yes. Press 2 for no.' };
+    const script = form.script.replace(/\s+/g, ' ').trim();
+    const note = form.note.trim();
+    return [script ? punct(script) : p.intro, `Start at ${sayHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`, ...(note ? [punct(note)] : []), p.press].join(' ');
+  }
+  const saysHtml = () => `<span class="muted">They'll hear:</span> “${esc(callWords())}”`;
+  const refreshSays = () => { const el = root && root.querySelector('#sn-says'); if (el) el.innerHTML = saysHtml(); };
+
   async function load() {
     data = await api('/snow');
     if (!form.day) { form.day = nextDay(form.time); form.place = data.place || 'the yard, 116 William St'; form.notify = (data.notify || []).map(prettyPhone).join(', '); }
@@ -131,6 +143,10 @@
       <div class="sn-step"><span class="sn-n">2</span><div class="sn-body"><div class="sn-q">Where?</div>
         <input class="sn-input" id="sn-place" value="${esc(form.place)}" maxlength="120" aria-label="Where to report">
         <input class="sn-input" id="sn-note" value="${esc(form.note)}" maxlength="160" placeholder="Anything else to say? (optional) e.g. Downtown route first" aria-label="Note"></div></div>
+      <div class="sn-step"><span class="sn-n">✎</span><div class="sn-body"><div class="sn-q">What the call says <span class="muted small">· leave it empty for the usual</span></div>
+        <textarea class="sn-input sn-script" id="sn-script" rows="2" maxlength="300" placeholder="${esc((data.phrases || {}).intro || '')}" aria-label="Your own opening for the call">${esc(form.script)}</textarea>
+        <div class="sn-says" id="sn-says">${saysHtml()}</div>
+        <div class="muted small">The start time, the place and “Press 1 for yes, 2 for no” are always added, so the answers still work.</div></div></div>
       <div class="sn-step"><span class="sn-n">3</span><div class="sn-body"><div class="sn-q">Who? <span class="muted small">${chosen.length} of ${ppl.length} ·
           <button type="button" class="link" data-pick="all">all</button> · <button type="button" class="link" data-pick="none">none</button></span></div>
         ${ppl.length ? `<div class="sn-who">${ppl.map((s) => { const on = !form.pick || form.pick.has(s.id);
@@ -218,7 +234,7 @@
       hear.disabled = true; hear.textContent = '…';
       try {
         const res = await fetch('/api/snow/voice/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ voice_id: hear.dataset.hear, text: `Adams Bros snow call. Start at ${sayHm(form.time)}. Report to ${form.place || 'the yard'}. Press 1 if you are coming. Press 2 if you can't.` }) });
+          body: JSON.stringify({ voice_id: hear.dataset.hear, text: callWords() }) });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not make the sample');
         new Audio(URL.createObjectURL(await res.blob())).play();
       } catch (err) { toast(err.message); }
@@ -229,7 +245,7 @@
       if (!form.confirm) { form.confirm = true; t.closest('#sn-start').textContent = `Tap again to phone ${picked().length}`; return; }
       form.confirm = false;
       try {
-        await api('/snow/start', { method: 'POST', body: { day: form.day, time: form.time, place: form.place, note: form.note,
+        await api('/snow/start', { method: 'POST', body: { day: form.day, time: form.time, place: form.place, note: form.note, script: form.script,
           mode: form.mode, notify: form.notify, shovelers: picked().map((s) => s.id) } });
         toast('Snow call started');
         await load();
@@ -286,8 +302,9 @@
   document.addEventListener('input', (e) => {
     if (!root || !root.contains(e.target)) return;
     const t = e.target;
-    if (t.id === 'sn-place') form.place = t.value;
-    if (t.id === 'sn-note') form.note = t.value;
+    if (t.id === 'sn-place') { form.place = t.value; refreshSays(); }
+    if (t.id === 'sn-note') { form.note = t.value; refreshSays(); }
+    if (t.id === 'sn-script') { form.script = t.value; refreshSays(); }
     if (t.id === 'sn-notify') form.notify = t.value;
   });
   document.addEventListener('submit', async (e) => {

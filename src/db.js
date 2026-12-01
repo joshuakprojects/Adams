@@ -451,6 +451,7 @@ const ADDED_COLUMNS = {
     audio_key: "TEXT NOT NULL DEFAULT ''",
     voice: "TEXT NOT NULL DEFAULT ''",
     cleared_at: 'TEXT', // taken off the Snow call screen ("Clear the board")
+    script: "TEXT NOT NULL DEFAULT ''", // the dispatcher's own opening for this call-out ('' = the usual one)
   },
   // When the shoveler was texted how to save the snow call number.
   shovelers: {

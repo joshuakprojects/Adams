@@ -25,11 +25,13 @@ function sayTime(hm) {
 
 /** The lines a snow call says, in parts (each part is its own recording, so the common ones are reused). */
 const PHRASES = {
-  intro: 'Adams Bros snow call.',
+  // The usual opening. The dispatcher can type their own for one call-out (script), read in its place.
+  intro: 'Wakey wakey, eggs and bakey! Are you available to shovel this morning?',
+  script: (text) => (/[.!?]$/.test(text) ? text : `${text}.`),
   start: (hm) => `Start at ${sayTime(hm)}.`,
   place: (place) => `Report to ${place}.`,
   note: (note) => (/[.!?]$/.test(note) ? note : `${note}.`),
-  press: "Press 1 if you are coming. Press 2 if you can't.",
+  press: 'Press 1 for yes. Press 2 for no.',
   coming: 'Thank you. See you there.',
   not_coming: 'Thank you. We will let the office know.',
   no_answer: 'We did not get an answer. We will try again soon.',
