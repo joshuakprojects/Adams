@@ -1260,3 +1260,5 @@ body.snow-only .vid-btn { display: inline-block !important; }
   .wk-job .wk-what { grid-area: what; } .wk-job .wk-crew { grid-area: crew; }
   .wk-job > .rc-pill:not(:first-child) { grid-area: status; justify-self: end; } .wk-job .wk-btns { grid-area: btns; justify-content: flex-start; }
 }
+.sn-script { resize: vertical; min-height: 58px; line-height: 1.4; }
+.sn-says { margin: 8px 0 4px; padding: 10px 12px; background: #EEF5FC; border-radius: 10px; font-size: 15px; line-height: 1.45; }
