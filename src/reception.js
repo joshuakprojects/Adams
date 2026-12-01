@@ -26,7 +26,25 @@ function createReception(db, dispatch) {
       time_slot: job.time_slot, customer: job.customer, customer_phone: job.customer_phone, to_location: job.to_location,
       municipality: job.municipality, summary: FORMS.summary(job), total: job.totals?.total ?? null, status: job.status,
       draft: Number(job.draft) || 0, plain: plainStatus(job), created_by_name: job.created_by_name,
+      loads_planned: job.loads_planned ?? null,
+      crew: (job.assignments || []).filter((a) => a.status !== 'cancelled')
+        .map((a) => ({ name: a.driver_name, truck: a.truck_unit || '', kind: a.driver_kind || 'driver' })),
     };
+  }
+
+  // ---------- one day of the workload calendar ----------
+  /** Everything on for a day: its work orders (with who is on each) and any snow call-out. */
+  async function day(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new QuoteError('Pick a day');
+    const rows = await db.all("SELECT id FROM jobs WHERE scheduled_date = ? AND status <> 'cancelled' ORDER BY id", date);
+    const jobs = [];
+    for (const { id } of rows) jobs.push(await shape(await dispatch.getJob(id)));
+    const SLOTS = { first: 0, am: 1, pm: 2 };
+    jobs.sort((a, b) => (SLOTS[a.time_slot] ?? 3) - (SLOTS[b.time_slot] ?? 3) || a.id - b.id);
+    const snow = await db.all(`SELECT c.id, c.start_time, c.place, c.status,
+        (SELECT COUNT(*) FROM snow_call_people p WHERE p.call_id = c.id AND p.status = 'coming') AS coming
+      FROM snow_calls c WHERE c.day = ? AND c.status <> 'cancelled' ORDER BY c.start_time`, date);
+    return { date, jobs, snow };
   }
 
   // ---------- quotes ----------
@@ -113,7 +131,7 @@ function createReception(db, dispatch) {
     return out;
   }
 
-  return { saveQuote, getQuote, listQuotes, setQuoteStatus, home, find, customerJobs, plainStatus };
+  return { saveQuote, getQuote, listQuotes, setQuoteStatus, home, find, customerJobs, day, plainStatus };
 }
 
 module.exports = { createReception, plainStatus, QuoteError };

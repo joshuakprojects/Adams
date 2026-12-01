@@ -321,6 +321,7 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   // ---------- reception (office logins): home, find, quotes ----------
   const reception = createReception(db, dispatch);
   api.get('/reception/home', json((req) => reception.home(req.user, dispatch.today())));
+  api.get('/reception/day', json((req) => reception.day(String(req.query.date || dispatch.today()))));
   api.get('/reception/find', json((req) => reception.find(String(req.query.q || ''))));
   api.get('/reception/customers/:id/jobs', json((req) => reception.customerJobs(req.params.id)));
   api.get('/quotes', json((req) => reception.listQuotes({ status: String(req.query.status || 'open') })));
