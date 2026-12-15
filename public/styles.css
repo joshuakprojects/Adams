@@ -1262,3 +1262,24 @@ body.snow-only .vid-btn { display: inline-block !important; }
 }
 .sn-script { resize: vertical; min-height: 58px; line-height: 1.4; }
 .sn-says { margin: 8px 0 4px; padding: 10px 12px; background: #EEF5FC; border-radius: 10px; font-size: 15px; line-height: 1.45; }
+
+/* Snow call: crews, who came in, history */
+.sn-came { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; border-top: 1px dashed #e2e2de; padding-top: 6px; }
+.sn-came.ask span { color: #6a6a64; font-weight: 600; }
+.sn-came.yes { color: #1e6b37; font-weight: 600; } .sn-came.no { color: #a33a2f; font-weight: 600; }
+.sn-came .link { margin-left: auto; }
+.sn-bigs { display: flex; gap: 10px; }
+.sn-mark-note { background: rgba(255,209,1,.15); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.sn-mark-note.ok { background: rgba(30,138,67,.25); }
+.sn-crew h4 { margin: 10px 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.sn-tag { display: inline-block; font-size: 12px; background: #fff3c4; color: #6b5400; border-radius: 6px; padding: 1px 7px; margin-left: 4px; }
+.sn-history h4 { margin: 6px 0 0; }
+.sn-hist-sum { font-size: 15px; }
+.sn-hist td.warn { color: #a33a2f; font-weight: 700; }
+.sn-hist-calls { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sn-hist-row { width: 100%; display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; font: inherit;
+  background: #f7f7f4; border: 1px solid #e2e2de; border-radius: 10px; padding: 9px 12px; cursor: pointer; color: inherit; }
+.sn-hist-row[aria-expanded="true"] { border-color: #ffd101; background: #fffbea; }
+.sn-hist-n { font-size: 13px; color: #444; }
+.snow-shoveler label.small { display: inline-flex; gap: 6px; align-items: center; }
+@media (max-width: 640px) { .sn-hist-row { grid-template-columns: 1fr; gap: 2px; } }

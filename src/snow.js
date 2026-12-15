@@ -14,6 +14,14 @@ const config = require('./config');
 const sms = require('./sms');
 const { PHRASES } = require('./voice');
 
+// The crews, each called on its own: plowers come in earliest. start: the usual start time.
+const CREWS = {
+  plow: { name: 'Plowers', one: 'plower', start: '03:00' },
+  backup: { name: 'Back-up plows', one: 'back-up plow', start: '03:00' },
+  sander: { name: 'Sanders', one: 'sander', start: '04:00' },
+  shovel: { name: 'Shovellers', one: 'shoveller', start: '04:00' },
+};
+const crewOf = (k) => (CREWS[k] ? k : 'shovel');
 const RETRY_MINUTES = 5;
 const MAX_CALLS = 3;
 const parseJson = (s, fallback) => { try { return JSON.parse(s) ?? fallback; } catch { return fallback; } };
@@ -55,8 +63,9 @@ function createSnow(db, {
   let active = null; // null = not known yet; false = no call-out running (minute checks then ask the database nothing)
 
   // ---------- shovelers ----------
-  async function listShovelers({ all = false } = {}) {
-    return db.all(`SELECT * FROM shovelers ${all ? '' : 'WHERE active = 1'} ORDER BY call_ahead_min DESC, name`);
+  async function listShovelers({ all = false, crew = null } = {}) {
+    const where = [all ? '' : 'active = 1', crew ? 'crew = ?' : ''].filter(Boolean);
+    return db.all(`SELECT * FROM shovelers ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY call_ahead_min DESC, name`, ...(crew ? [crewOf(crew)] : []));
   }
   async function saveShoveler(input) {
     const name = String(input.name || '').trim().slice(0, 80);
@@ -66,18 +75,40 @@ function createSnow(db, {
     const ahead = Math.round(Number(input.call_ahead_min));
     if (!(ahead >= 0 && ahead <= 240)) throw new SnowError('Call-ahead time must be 0 to 240 minutes');
     const activeFlag = input.active === undefined ? 1 : input.active ? 1 : 0;
+    const crew = crewOf(input.crew);
+    const note = String(input.note || '').trim().slice(0, 80);
+    const callAt = String(input.call_at || '').trim();
+    if (callAt && !/^([01]\d|2[0-3]):[0-5]\d$/.test(callAt)) throw new SnowError('Set call time must look like 03:30');
     if (input.id) {
-      await db.run('UPDATE shovelers SET name = ?, phone = ?, call_ahead_min = ?, active = ? WHERE id = ?', name, phone, ahead, activeFlag, Number(input.id));
+      await db.run('UPDATE shovelers SET name = ?, phone = ?, call_ahead_min = ?, active = ?, crew = ?, note = ?, call_at = ? WHERE id = ?',
+        name, phone, ahead, activeFlag, crew, note, callAt, Number(input.id));
       return db.get('SELECT * FROM shovelers WHERE id = ?', Number(input.id));
     }
-    const r = await db.run('INSERT INTO shovelers (name, phone, call_ahead_min, active) VALUES (?, ?, ?, ?)', name, phone, ahead, activeFlag);
+    const r = await db.run('INSERT INTO shovelers (name, phone, call_ahead_min, active, crew, note, call_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      name, phone, ahead, activeFlag, crew, note, callAt);
     return db.get('SELECT * FROM shovelers WHERE id = ?', Number(r.lastInsertRowid));
   }
 
   // ---------- starting a call-out ----------
-  /** { day, time, place, note, script, mode: 'ahead' | 'now', notify: [phones] }. script: the dispatcher's own opening line(s). */
+  /** When to phone someone for a call-out starting at startAt: their set call time if they have one, else their call-ahead time. */
+  function dueFor(p, day, startAt, mode) {
+    if (mode === 'now') return now();
+    let due;
+    if (p.call_at) {
+      due = zonedTime(day, p.call_at, timeZone);
+      // A set time belongs to the night of this start: the evening before, or the same morning.
+      if (due.getTime() - startAt.getTime() > 12 * 3600e3) due = new Date(due.getTime() - 24 * 3600e3);
+      if (startAt.getTime() - due.getTime() > 12 * 3600e3) due = new Date(due.getTime() + 24 * 3600e3);
+    } else due = new Date(startAt.getTime() - p.call_ahead_min * 60e3);
+    return new Date(Math.max(now().getTime(), due.getTime()));
+  }
+
+  /** { crew, day, time, place, note, script, mode: 'ahead' | 'now', notify: [phones] }. script: the dispatcher's own opening line(s). */
   async function start(input, userName = '') {
-    if (await current()) throw new SnowError('A snow call is already running. Finish or cancel it first.');
+    const crew = crewOf(input.crew);
+    if (await db.get("SELECT id FROM snow_calls WHERE status = 'running' AND crew = ?", crew)) {
+      throw new SnowError(`A ${CREWS[crew].name.toLowerCase()} call is already running. Finish or cancel it first.`);
+    }
     const day = String(input.day || '');
     const time = String(input.time || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new SnowError('Pick the start date and time');
@@ -88,20 +119,20 @@ function createSnow(db, {
     const script = String(input.script || '').replace(/\s+/g, ' ').trim().slice(0, 300);
     const mode = input.mode === 'now' ? 'now' : 'ahead';
     const notify = [...new Set((Array.isArray(input.notify) ? input.notify : String(input.notify || '').split(/[\n,;]+/)).map(sms.normalizePhone).filter(Boolean))].slice(0, 5);
-    let people = await listShovelers();
-    if (!people.length) throw new SnowError('Add the shovelers first (their name, cell and call-ahead time)');
+    let people = await listShovelers({ crew });
+    if (!people.length) throw new SnowError(`Add the ${CREWS[crew].name.toLowerCase()} first (their name, cell and call-ahead time)`);
     // Only some of them this time (the ticks on the screen).
     if (Array.isArray(input.shovelers)) {
       const pick = new Set(input.shovelers.map(Number));
       people = people.filter((p) => pick.has(p.id));
       if (!people.length) throw new SnowError('Tick at least one shoveler to call');
     }
-    const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, note, script, mode, notify, status, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`, day, time, sqlTime(startAt), place, note, script, mode, JSON.stringify(notify), String(userName).slice(0, 80));
+    const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, note, script, mode, notify, status, created_by, crew)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)`, day, time, sqlTime(startAt), place, note, script, mode, JSON.stringify(notify), String(userName).slice(0, 80), crew);
     const callId = Number(r.lastInsertRowid);
     await record(callId);
     for (const p of people) {
-      const due = mode === 'now' ? now() : new Date(Math.max(now().getTime(), startAt.getTime() - p.call_ahead_min * 60e3));
+      const due = dueFor(p, day, startAt, mode);
       await db.run(`INSERT INTO snow_call_people (call_id, shoveler_id, name, phone, due_at, token) VALUES (?, ?, ?, ?, ?, ?)`,
         callId, p.id, p.name, p.phone, sqlTime(due), crypto.randomBytes(12).toString('base64url'));
     }
@@ -110,19 +141,31 @@ function createSnow(db, {
     return get(callId);
   }
 
+  /** Every call-out still running (one per crew at most), newest first. */
+  async function running() {
+    const rows = await db.all("SELECT id FROM snow_calls WHERE status = 'running' ORDER BY id DESC");
+    active = rows.length > 0;
+    return Promise.all(rows.map((r) => get(r.id)));
+  }
+  /** The newest running call-out, or null. */
   async function current() {
-    const row = await db.get("SELECT id FROM snow_calls WHERE status = 'running' ORDER BY id DESC LIMIT 1");
-    active = Boolean(row);
-    return row ? get(row.id) : null;
+    return (await running())[0] || null;
   }
 
   async function get(id) {
     const c = await db.get('SELECT * FROM snow_calls WHERE id = ?', Number(id));
     if (!c) return null;
     c.notify = parseJson(c.notify, []);
-    c.people = await db.all('SELECT id, shoveler_id, name, phone, due_at, status, attempts, last_attempt_at, answered_at, via FROM snow_call_people WHERE call_id = ? ORDER BY due_at, name', c.id);
-    c.counts = { coming: 0, not_coming: 0, no_answer: 0, waiting: 0, calling: 0, cancelled: 0, failed: 0 };
-    for (const p of c.people) c.counts[p.status] = (c.counts[p.status] || 0) + 1;
+    c.crew = crewOf(c.crew);
+    c.crew_name = CREWS[c.crew].name;
+    c.people = await db.all(`SELECT id, shoveler_id, name, phone, due_at, status, attempts, last_attempt_at, answered_at, via, came_in, came_in_by, came_in_at
+      FROM snow_call_people WHERE call_id = ? ORDER BY due_at, name`, c.id);
+    c.counts = { coming: 0, not_coming: 0, no_answer: 0, waiting: 0, calling: 0, cancelled: 0, failed: 0, came_in: 0, no_show: 0 };
+    for (const p of c.people) {
+      c.counts[p.status] = (c.counts[p.status] || 0) + 1;
+      if (p.came_in === 1 || p.came_in === true) c.counts.came_in++;
+      if (p.came_in === 0 || p.came_in === false) c.counts.no_show++;
+    }
     c.say = sayTime(c.start_time);
     c.live = live;
     return c;
@@ -130,8 +173,16 @@ function createSnow(db, {
   /** The last call-out that's finished (its results stay on the screen until the next one starts). */
   /** The last finished call-out, for the results on screen, unless it's been cleared off. */
   async function last() {
-    const row = await db.get("SELECT id, cleared_at FROM snow_calls WHERE status IN ('done', 'cancelled') ORDER BY id DESC LIMIT 1");
-    return row && !row.cleared_at ? get(row.id) : null;
+    return (await lastByCrew())[0] || null;
+  }
+  /** Each crew's last finished call-out that hasn't been cleared off the screen: the morning check. */
+  async function lastByCrew() {
+    const out = [];
+    for (const crew of Object.keys(CREWS)) {
+      const row = await db.get("SELECT id, cleared_at FROM snow_calls WHERE status IN ('done', 'cancelled') AND crew = ? ORDER BY id DESC LIMIT 1", crew);
+      if (row && !row.cleared_at) out.push(await get(row.id));
+    }
+    return out.sort((a, b) => b.id - a.id);
   }
   /** "Clear the board": take a finished call-out's results off the screen (it stays in the records). */
   async function clear(id) {
@@ -148,8 +199,10 @@ function createSnow(db, {
   // ---------- calling ----------
   const message = (c) => parts(c).main.join(' ');
   // Everything the call can say, in parts: each part is its own recording, so the usual ones are reused forever.
+  // How the texts name the call-out: "SNOW CALL" for shovellers, "PLOW CALL", "SANDING CALL".
+  const callWord = (c) => ({ plow: 'PLOW CALL', backup: 'PLOW CALL', sander: 'SANDING CALL' }[crewOf(c.crew)] || 'SNOW CALL');
   const parts = (c) => ({
-    main: [c.script ? PHRASES.script(c.script) : PHRASES.intro, PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : []), PHRASES.press],
+    main: [c.script ? PHRASES.script(c.script) : PHRASES.intros[crewOf(c.crew)], PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : []), PHRASES.press],
     coming: [PHRASES.coming, PHRASES.start(c.start_time), PHRASES.place(c.place)],
     not_coming: [PHRASES.not_coming],
     no_answer: [PHRASES.no_answer],
@@ -211,8 +264,11 @@ function createSnow(db, {
   /** Called every minute (and right after starting): phone whoever is due, retry no-answers, finish when done. */
   async function tick() {
     if (active === false) return null;
-    const c = await current();
-    if (!c) return null;
+    let out = null;
+    for (const c of await running()) out = (await tickCall(c)) || out;
+    return out;
+  }
+  async function tickCall(c) {
     const call = await db.get('SELECT * FROM snow_calls WHERE id = ?', c.id);
     const t = now();
     const due = await db.all(`SELECT * FROM snow_call_people WHERE call_id = ? AND status IN ('waiting', 'no_answer_retry') AND due_at <= ?`, c.id, sqlTime(t));
@@ -228,7 +284,7 @@ function createSnow(db, {
       }
       // The text goes with the first call: the details in writing, and a way to answer without picking up.
       if (attempts === 1) {
-        await send(p.phone, `ADAMS BROS SNOW CALL: start ${sayTime(call.start_time)} at ${call.place}.${call.note ? ' ' + call.note + '.' : ''} Reply 1 if you're coming, 2 if you can't.`)
+        await send(p.phone, `ADAMS BROS ${callWord(call)}: start ${sayTime(call.start_time)} at ${call.place}.${call.note ? ' ' + call.note + '.' : ''} Reply 1 if you're coming, 2 if you can't.`)
           .catch((err) => console.error(`Snow call text to ${p.name} failed:`, err.message));
       }
     }
@@ -250,9 +306,9 @@ function createSnow(db, {
     const c = await get(callId);
     if (c.status !== 'running') return null;
     await db.run(`UPDATE snow_calls SET status = 'done', finished_at = ? WHERE id = ?`, sqlTime(now()), callId);
-    active = false;
+    active = null; // another crew's call-out may still be running
     const names = (s) => c.people.filter((p) => p.status === s).map((p) => p.name);
-    const body = `ADAMS BROS SNOW CALL ${sayTime(c.start_time)}: ${c.counts.coming} coming${names('coming').length ? ` (${names('coming').join(', ')})` : ''}.`
+    const body = `ADAMS BROS ${callWord(c)} ${sayTime(c.start_time)}: ${c.counts.coming} coming${names('coming').length ? ` (${names('coming').join(', ')})` : ''}.`
       + (names('not_coming').length ? ` Can't: ${names('not_coming').join(', ')}.` : '')
       + ([...names('no_answer'), ...names('failed')].length ? ` No answer: ${[...names('no_answer'), ...names('failed')].join(', ')}.` : '');
     for (const p of c.notify) await send(p, body).catch(() => {});
@@ -319,10 +375,14 @@ function createSnow(db, {
   }
 
   // ---------- from the screen ----------
-  async function act(personId, what) {
+  async function act(personId, what, userName = '') {
     const p = await db.get('SELECT * FROM snow_call_people WHERE id = ?', Number(personId));
     if (!p) throw new SnowError('Not found', 404);
-    if (what === 'coming' || what === 'not_coming') await answer(p.id, what, 'office');
+    if (['came_in', 'no_show', 'unmark'].includes(what)) {
+      // Who actually came in: the overnight person's (or the office's) check, whatever they answered on the phone.
+      await db.run('UPDATE snow_call_people SET came_in = ?, came_in_by = ?, came_in_at = ? WHERE id = ?',
+        what === 'unmark' ? null : what === 'came_in' ? 1 : 0, what === 'unmark' ? '' : String(userName).slice(0, 80), what === 'unmark' ? null : sqlTime(now()), p.id);
+    } else if (what === 'coming' || what === 'not_coming') await answer(p.id, what, 'office');
     else if (what === 'call_now') {
       await db.run(`UPDATE snow_call_people SET status = 'waiting', due_at = ? WHERE id = ?`, sqlTime(now()), p.id);
       active = true;
@@ -332,9 +392,50 @@ function createSnow(db, {
   }
   async function cancel(callId) {
     await db.run(`UPDATE snow_calls SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'running'`, sqlTime(now()), Number(callId));
-    await db.run(`UPDATE snow_call_people SET status = 'cancelled' WHERE call_id = ? AND status IN ('waiting', 'no_answer_retry')`, Number(callId));
-    active = false;
+    // Anyone not yet called, or whose phone is ringing right now (if they pick up, the call says it was cancelled).
+    await db.run(`UPDATE snow_call_people SET status = 'cancelled' WHERE call_id = ? AND status IN ('waiting', 'no_answer_retry', 'calling')`, Number(callId));
+    active = null;
     return get(callId);
+  }
+
+  // ---------- history: who picked up, who missed the call, who came in ----------
+  /** Call-outs whose start day is from..to (YYYY-MM-DD), newest first, with everyone in each; and a total per person. */
+  async function history({ from, to, crew = null } = {}) {
+    const ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+    if (!ok(from) || !ok(to)) throw new SnowError('Pick the dates');
+    const rows = await db.all(`SELECT id FROM snow_calls WHERE day >= ? AND day <= ? ${crew ? 'AND crew = ?' : ''} ORDER BY day DESC, start_time DESC, id DESC`,
+      from, to, ...(crew ? [crewOf(crew)] : []));
+    const calls = [];
+    for (const r of rows) calls.push(await get(r.id));
+    const people = new Map();
+    for (const c of calls) {
+      for (const p of c.people) {
+        if (p.status === 'cancelled') continue; // never phoned
+        const key = p.shoveler_id ? `id${p.shoveler_id}` : `n${p.name}`;
+        const t = people.get(key) || { name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0, yes_no_show: 0 };
+        t.called++;
+        if (p.status === 'coming') t.said_yes++;
+        else if (p.status === 'not_coming') t.said_no++;
+        else if (['no_answer', 'failed'].includes(p.status)) t.missed++;
+        if (p.came_in === 1 || p.came_in === true) t.came_in++;
+        if (p.came_in === 0 || p.came_in === false) { t.no_show++; if (p.status === 'coming') t.yes_no_show++; }
+        people.set(key, t);
+      }
+    }
+    const order = Object.keys(CREWS);
+    return { from, to, calls, people: [...people.values()].sort((a, b) => order.indexOf(a.crew) - order.indexOf(b.crew) || a.name.localeCompare(b.name)) };
+  }
+  /** The history as a spreadsheet (CSV): one row per person per call-out. */
+  async function historyCsv(range) {
+    const h = await history(range);
+    const STATUS = { coming: 'Yes', not_coming: 'No', no_answer: 'No answer', failed: 'No answer', cancelled: 'Not called', waiting: 'Waiting', calling: 'Calling', no_answer_retry: 'Waiting' };
+    const cell = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = [['Date', 'Crew', 'Start', 'Name', 'Phone', 'Answer', 'Answered by', 'Calls made', 'Came in', 'Marked by'].join(',')];
+    for (const c of h.calls) for (const p of c.people) {
+      lines.push([c.day, c.crew_name, sayTime(c.start_time), p.name, p.phone, STATUS[p.status] || p.status, p.via, p.attempts,
+        p.came_in === 1 || p.came_in === true ? 'Yes' : p.came_in === 0 || p.came_in === false ? 'No' : '', p.came_in_by].map(cell).join(','));
+    }
+    return lines.join('\n') + '\n';
   }
 
   // ---------- so the call rings at 3 AM ----------
@@ -378,8 +479,8 @@ function createSnow(db, {
       + 'Then make it a Favourite so the call rings through Do Not Disturb at night.' };
   }
 
-  return { listShovelers, saveShoveler, start, current, last, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
+  return { listShovelers, saveShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice };
 }
 
-module.exports = { createSnow, zonedTime, sayTime, SnowError };
+module.exports = { createSnow, zonedTime, sayTime, SnowError, CREWS };
