@@ -190,7 +190,7 @@ test('ElevenLabs voice: the usual lines are recorded once and kept; calls then n
 
 test('snow call: only the ticked shovelers; results stay on screen after; setup text and contact card', async (t) => {
   const { db, snow, texts, bob } = await setup(t, { live: false });
-  await assert.rejects(() => snow.start({ day: '2026-12-03', time: '04:00', shovelers: [] }), /Tick at least one/);
+  await assert.rejects(() => snow.start({ day: '2026-12-03', time: '04:00', shovelers: [] }), /Tick who to call/);
   const c = await snow.start({ day: '2026-12-03', time: '04:00', mode: 'now', shovelers: [bob.id] });
   assert.deepEqual(c.people.map((p) => p.name), ['Bob Smith']);
   await snow.act(c.people[0].id, 'coming');
@@ -336,4 +336,16 @@ test('call 6 in: a yes after enough is thanked and not needed; the office can st
   const after = await snow.get(c.id);
   assert.equal(after.people.find((p) => p.name === 'Sue Lee').status, 'coming');
   assert.equal(after.people.find((p) => p.name === 'Bob Smith').status, 'not_needed', 'enough now: Bob stops');
+});
+
+test('removing someone: gone from the list, their past call-outs stay; not while they are in a running call-out', async (t) => {
+  const { snow, bob, sue } = await setup(t, { live: false });
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', mode: 'now', shovelers: [bob.id] });
+  await assert.rejects(() => snow.removeShoveler(bob.id), /running/);
+  await snow.removeShoveler(sue.id);
+  assert.deepEqual((await snow.listShovelers({ all: true })).map((s) => s.name), ['Bob Smith']);
+  await snow.cancel(c.id);
+  await snow.removeShoveler(bob.id);
+  assert.equal((await snow.listShovelers({ all: true })).length, 0);
+  assert.equal((await snow.get(c.id)).people[0].name, 'Bob Smith', 'history keeps the name');
 });
