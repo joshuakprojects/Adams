@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 const config = require('./config');
 const sms = require('./sms');
 
-class SignError extends Error {}
+class SignError extends Error { constructor(m) { super(m); this.status = 400; } }
 const MAX_PDF = 15 * 1024 * 1024;
 const str = (v, n) => String(v ?? '').trim().slice(0, n);
 const parseJson = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
@@ -309,7 +309,8 @@ function createSignoffs(db, { sendEmail = sendEmailResend, sendText = sms.sendSm
         const g = (i) => (i >= 0 ? r[i] || '' : '');
         c = { name: g(idx.name) || [g(idx.first), g(idx.last)].filter(Boolean).join(' '), email: g(idx.email), phone: g(idx.phone), group: g(idx.group) };
       } else {
-        const cells = r.map((x) => x.trim()).filter(Boolean);
+        // "Bob Smith <bob@x.ca>" (copied from Outlook or Gmail) is a name and an email
+        const cells = r.flatMap((x) => { const m = /^\s*"?([^"<]*?)"?\s*<([^<>\s]+@[^<>\s]+)>\s*$/.exec(x); return m ? [m[1], m[2]] : [x]; }).map((x) => x.trim()).filter(Boolean);
         const email = cells.find((x) => /@/.test(x)) || '';
         const phone = cells.find((x) => x !== email && /^[+()\d\s.-]{10,}$/.test(x) && x.replace(/\D/g, '').length >= 10) || '';
         const rest = cells.filter((x) => x !== email && x !== phone);
