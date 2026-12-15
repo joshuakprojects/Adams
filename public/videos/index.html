@@ -32,7 +32,7 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const groups = [...new Set(AB_VIDEOS.map((v) => v.who))];
   document.getElementById('m').innerHTML = groups.map((g) => `<section><h2>${esc(g)}</h2><div class="grid">${AB_VIDEOS.filter((v) => v.who === g).map((v) => `
-    <div class="v ${v.phone ? 'phone' : ''}" id="${v.slug}"><video controls playsinline preload="none" poster="/videos/${v.slug}.jpg" src="/videos/${v.slug}.mp4"></video>
+    <div class="v ${v.phone ? 'phone' : ''}" id="${v.slug}"><video controls playsinline preload="none" ${v.ratio ? `style="aspect-ratio:${v.ratio}"` : ''} poster="/videos/${v.slug}.jpg" src="/videos/${v.slug}.mp4"></video>
       <div><b>${esc(v.title)}</b><span>${AB_VIDEO_LEN(v.secs)}</span></div></div>`).join('')}</div></section>`).join('');
   // Only one plays at a time.
   document.addEventListener('play', (e) => document.querySelectorAll('video').forEach((v) => { if (v !== e.target) v.pause(); }), true);
