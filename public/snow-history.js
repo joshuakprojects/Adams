@@ -3,7 +3,7 @@
    most calls in a row; then everyone, each with their own record (tap to see every call-out and correct a mark). */
 (() => {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄️' };
+  const ICON = (k) => (window.CREW_ICON ? window.CREW_ICON(k, 15) : '');
   const sayHm = (hm) => { const [h, m] = String(hm).split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
   const dayLabel = (ymd) => new Date(ymd + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
   const times = (n) => `${n}×`;
@@ -15,7 +15,7 @@
     const chip = (attr, val, on, label) => `<button type="button" class="sh-chip ${on ? 'on' : ''}" ${attr}="${esc(val)}">${label}</button>`;
     return `<div class="sh-controls">
       <div class="sh-seg">${ranges.map(([k, l]) => chip('data-sh-range', k, st.range === k, l)).join('')}</div>
-      ${crews.length > 1 ? `<div class="sh-seg">${chip('data-sh-crew', 'all', !st.crew || st.crew === 'all', 'All crews')}${crews.map(([k, n]) => chip('data-sh-crew', k, st.crew === k, `${ICON[k] || ''} ${esc(n)}`)).join('')}</div>` : ''}
+      ${crews.length > 1 ? `<div class="sh-seg">${chip('data-sh-crew', 'all', !st.crew || st.crew === 'all', 'All crews')}${crews.map(([k, n]) => chip('data-sh-crew', k, st.crew === k, `${ICON(k)} ${esc(n)}`)).join('')}</div>` : ''}
     </div>`;
   }
 
@@ -39,10 +39,20 @@
     const bad = people.filter((p) => p.no_show || p.missed).sort((a, b) => (b.no_show * 2 + b.missed) - (a.no_show * 2 + a.missed) || a.name.localeCompare(b.name));
     return `<section class="sh-sec"><h4 class="sh-h">🚫 Didn't show up or didn't answer</h4>
       ${bad.length ? `<div class="sh-list">${bad.map((p) => row(p, st, 'bad', `
-        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)} · came in ${p.came_in} of ${p.called}</span></span>
+        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON(p.crew)} ${esc(p.crew_name)} · came in ${p.came_in} of ${p.called}</span></span>
         <span class="sh-flags">${p.no_show ? `<span class="bad">Didn't show ${times(p.no_show)}${p.last_no_show ? ` · last ${esc(dayLabel(p.last_no_show))}` : ''}</span>` : ''}
           ${p.missed ? `<span class="bad">Didn't answer ${times(p.missed)}${p.last_missed ? ` · last ${esc(dayLabel(p.last_missed))}` : ''}</span>` : ''}</span>`, opts)).join('')}</div>`
         : people.some((p) => p.called) ? '<p class="sh-good">✓ Nobody missed a call, and everyone who said yes came in.</p>' : '<p class="sh-empty">No call-outs yet in these dates.</p>'}</section>`;
+  }
+
+  function saidNo(people, st, opts) {
+    const list = people.filter((p) => p.said_no).sort((a, b) => b.said_no - a.said_no || b.said_no / b.called - a.said_no / a.called || a.name.localeCompare(b.name));
+    return `<section class="sh-sec"><h4 class="sh-h">🙅 Said no</h4>
+      ${list.length ? `<div class="sh-list">${list.map((p) => row(p, st, 'no', `
+        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON(p.crew)} ${esc(p.crew_name)} · said no ${p.said_no} of ${p.called} call${p.called === 1 ? '' : 's'}</span></span>
+        <span class="sh-flags"><span class="warn">Said no ${times(p.said_no)}${p.last_said_no ? ` · last ${esc(dayLabel(p.last_said_no))}` : ''}</span></span>`, opts)).join('')}</div>`
+        : people.some((p) => p.called) ? '<p class="sh-good">✓ Nobody has said no in these dates.</p>' : '<p class="sh-empty">No call-outs yet in these dates.</p>'}
+      <p class="sh-note">They picked up and said they couldn't come. Not a no-show, but worth knowing who says no a lot.</p></section>`;
   }
 
   function leaderboard(people, st, opts) {
@@ -56,7 +66,7 @@
     return `<section class="sh-sec"><h4 class="sh-h">🏆 Leaderboard: calls answered in a row</h4>
       <div class="sh-list">${top.map((p, i) => row(p, st, 'top', `
         <span class="sh-rank">${medal[i] || `#${i + 1}`}</span>
-        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)} · best run ${p.best_answer_streak} · came in ${p.came_in} of ${p.called}</span></span>
+        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON(p.crew)} ${esc(p.crew_name)} · best run ${p.best_answer_streak} · came in ${p.came_in} of ${p.called}</span></span>
         <span class="sh-streak">🔥 ${p.answer_streak}<small>in a row</small></span>`, opts)).join('')}</div>
       ${all.length > 5 ? `<button type="button" class="sh-more" data-sh-alltop="1">${st.allTop ? 'Show the top 5' : `Show all ${all.length}`}</button>` : ''}
       <p class="sh-note">A run counts each call they picked up and answered. Missing a call, or saying yes and not showing, starts it again.</p></section>`;
@@ -66,7 +76,7 @@
     const list = [...people].sort((a, b) => a.name.localeCompare(b.name));
     return `<section class="sh-sec"><h4 class="sh-h">👥 Everyone</h4>
       <div class="sh-list">${list.map((p) => row(p, st, 'all', `
-        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)}</span></span>
+        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON(p.crew)} ${esc(p.crew_name)}</span></span>
         <span class="sh-counts">${!p.called ? '<span>Not called yet</span>' : `<span class="ok">Came in <b>${p.came_in}</b>/${p.called}</span>`}${p.no_show ? `<span class="bad">Didn't show <b>${p.no_show}</b></span>` : ''}${p.missed ? `<span class="bad">No answer <b>${p.missed}</b></span>` : ''}${p.said_no ? `<span>Said no <b>${p.said_no}</b></span>` : ''}</span>`, opts)).join('')}</div></section>`;
   }
 
@@ -83,8 +93,8 @@
     const sum = (k) => people.reduce((n, p) => n + (p[k] || 0), 0);
     return `<div class="sh">${controls(h, st, ranges)}
       <div class="sh-sum"><div><b>${calls.length}</b><span>call-out${calls.length === 1 ? '' : 's'}</span></div><div class="ok"><b>${sum('came_in')}</b><span>came in</span></div>
-        <div class="${sum('no_show') ? 'bad' : ''}"><b>${sum('no_show')}</b><span>didn't show</span></div><div class="${sum('missed') ? 'bad' : ''}"><b>${sum('missed')}</b><span>didn't answer</span></div></div>
-      ${noShows(people, st, opts)}${leaderboard(people, st, opts)}${people.length ? everyone(people, st, opts) : ''}
+        <div class="${sum('no_show') ? 'bad' : ''}"><b>${sum('no_show')}</b><span>didn't show</span></div><div class="${sum('missed') ? 'bad' : ''}"><b>${sum('missed')}</b><span>didn't answer</span></div><div class="${sum('said_no') ? 'warn' : ''}"><b>${sum('said_no')}</b><span>said no</span></div></div>
+      ${noShows(people, st, opts)}${saidNo(people, st, opts)}${leaderboard(people, st, opts)}${people.length ? everyone(people, st, opts) : ''}
       ${opts.csv ? `<a class="sh-csv" href="${esc(opts.csv)}" download>⬇ Download for Excel</a>` : ''}</div>`;
   }
 

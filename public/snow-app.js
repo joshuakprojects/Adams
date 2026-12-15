@@ -7,8 +7,29 @@
   const pretty = (p) => { const d = String(p || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(p || ''); };
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const main = $('#sa-main');
-  const CREW_IC = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄️' };
   const AHEAD = [15, 20, 30, 45, 60, 75, 90, 120];
+
+  // ---------- icons (24×24 line icons, drawn in the text colour) ----------
+  const PATHS = {
+    phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+    live: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>', chev: '<path d="m9 18 6-6-6-6"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+    stop: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>', alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+    mobile: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+  };
+  const I = (k, size = 20) => `<svg class="i" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[k] || ''}</svg>`;
+  document.querySelectorAll('[data-ic]').forEach((el) => { el.innerHTML = I(el.dataset.ic, 24); });
+  const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  const hue = (name) => [...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const av = (name) => `<span class="av" style="--h:${hue(name)}">${esc(initials(name))}</span>`;
 
   async function api(path, opts = {}) {
     const res = await fetch('/api' + path, { method: opts.method || (opts.body ? 'POST' : 'GET'), headers: opts.body ? { 'Content-Type': 'application/json' } : {},
@@ -72,6 +93,8 @@
     $('#sa-test').hidden = data.live !== false;
     const n = running().length;
     $('#sa-live-n').hidden = !n; $('#sa-live-n').textContent = n;
+    $('#sa-sub').innerHTML = n ? `<span class="pulse"></span>${n === 1 ? `${esc(running()[0].crew_name)} call running` : `${n} call-outs running`}`
+      : esc(localNow().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }));
   }
   function setCrew(k, touched = true) {
     form.crew = k; form.crewTouched = touched; form.pick = new Set(); form.need = null;
@@ -83,6 +106,7 @@
   function go(v) {
     view = v;
     document.querySelectorAll('.sa-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+    document.body.dataset.view = v;
     render();
     window.scrollTo(0, 0);
   }
@@ -90,6 +114,7 @@
     if (!data) return;
     main.innerHTML = view === 'live' ? liveView() : view === 'crews' ? crewsView() : view === 'history' ? historyView() : callView();
   }
+  const sec = (title, right = '') => `<div class="sec"><h2>${title}</h2>${right}</div>`;
 
   // ---------- Call ----------
   /** When someone is phoned for this start: their set time, or their call-ahead time before it. */
@@ -112,15 +137,23 @@
     return [script ? punct(script) : (p.intros?.[form.crew] || p.intro), `Start at ${shortHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`,
       ...(form.note.trim() ? [punct(form.note.trim())] : []), p.press].join(' ');
   }
+  function runBanner() {
+    const r = running();
+    if (!r.length) return '';
+    const c = r[0];
+    const coming = r.reduce((n, x) => n + (x.counts.coming || 0), 0);
+    return `<button class="banner" data-go="live"><span class="pulse"></span>
+      <span><b>${r.length === 1 ? `${esc(c.crew_name)} call running` : `${r.length} call-outs running`}</b><small>${coming} coming${r.length === 1 && c.need ? ` of ${c.need} needed` : ''} · tap to see who</small></span>${I('chev')}</button>`;
+  }
 
   function callView() {
     const crews = Object.entries(data.crews);
-    const runBanner = running().length ? `<button class="btn dark big" data-go="live">📋 ${running().length === 1 ? `${esc(running()[0].crew_name)} call running` : `${running().length} call-outs running`}: see who's coming</button>` : '';
-    const crewTiles = `<div class="card"><div class="lbl">1 · Which crew?</div><div class="grid2">
-      ${crews.map(([k, c]) => `<button class="crew ${form.crew === k ? 'on' : ''} ${busy(k) ? 'busy' : ''}" data-crew="${k}"><span class="ic">${CREW_IC[k] || ''}</span><b>${esc(c.name)}</b>
-        <span>${busy(k) ? 'calling now' : `${inCrew(k).length} ${inCrew(k).length === 1 ? 'person' : 'people'} · ${shortHm(c.start)}`}</span></button>`).join('')}</div></div>`;
+    const crewTiles = `${sec('Crew')}<div class="crews">
+      ${crews.map(([k, c]) => `<button class="crew ${form.crew === k ? 'on' : ''} ${busy(k) ? 'busy' : ''}" data-crew="${k}" aria-pressed="${form.crew === k}">
+        <span class="cic">${CREW_ICON(k, 26)}</span><b>${esc(c.name)}</b>
+        <small>${busy(k) ? '<span class="pulse"></span>calling now' : `${inCrew(k).length} ${inCrew(k).length === 1 ? 'person' : 'people'} · ${shortHm(c.start)}`}</small></button>`).join('')}</div>`;
     if (busy(form.crew)) {
-      return `${runBanner}${crewTiles}<div class="card empty"><b>The ${esc(crewName(form.crew).toLowerCase())} are being called</b>Pick another crew, or see who's coming.</div>`;
+      return `${runBanner()}${crewTiles}<div class="card empty"><b>The ${esc(crewName(form.crew).toLowerCase())} are being called</b>Pick another crew, or see who's coming.</div>`;
     }
     const people = inCrew(form.crew);
     const start = at(form.day, form.time);
@@ -128,41 +161,44 @@
     const need = needNow();
     const order = sel.map((s) => s.id);
     const firstCall = sel.length ? new Date(Math.min(...sel.map((s) => dueFor(s, start).getTime()))) : null;
-    const warn = start < Date.now() ? '⚠ That start time has passed' : start - Date.now() > 20 * 3600e3 ? '⚠ More than 20 hours away: check the day' : '';
+    const warn = start < Date.now() ? 'That start time has passed' : start - Date.now() > 20 * 3600e3 ? 'More than 20 hours away: check the day' : '';
     const usualNeed = data.crews[form.crew]?.need;
     const n = form.need ?? usualNeed ?? 0;
-    return `${runBanner}${crewTiles}
-      <div class="card"><div class="lbl">2 · They start at</div>
-        <div class="when"><button class="round" data-step="-15" aria-label="15 minutes earlier">−</button>
-          <div class="t"><b>${esc(sayHm(form.time))}</b><span>${esc(dayWord(form.day))} · ${esc(fromNow(start))}</span></div>
-          <button class="round" data-step="15" aria-label="15 minutes later">+</button></div>
+    return `${runBanner()}${crewTiles}
+      ${sec('Start time')}
+      <div class="card time">
+        <div class="tabs2">${[todayYmd(), addDay(todayYmd(), 1)].map((d) => `<button class="${form.day === d ? 'on' : ''}" data-day="${d}">${dayWord(d)}</button>`).join('')}</div>
+        <div class="when"><button class="round" data-step="-15" aria-label="15 minutes earlier">${I('minus', 24)}</button>
+          <div class="t"><b>${esc(sayHm(form.time).replace(/ (AM|PM)/, ''))}<sup>${sayHm(form.time).slice(-2)}</sup></b><span>${I('clock', 15)} starts ${esc(fromNow(start))}</span></div>
+          <button class="round" data-step="15" aria-label="15 minutes later">${I('plus', 24)}</button></div>
         <div class="seg">${['03:00', '03:30', '04:00', '04:30', '05:00', '05:30', '06:00'].map((t) => `<button class="chip ${form.time === t ? 'on' : ''}" data-time="${t}">${shortHm(t)}</button>`).join('')}</div>
-        <div class="seg">${[todayYmd(), addDay(todayYmd(), 1)].map((d) => `<button class="chip ${form.day === d ? 'on' : ''}" data-day="${d}">${dayWord(d)}</button>`).join('')}</div>
-        ${warn ? `<div class="warn small">${warn}</div>` : ''}</div>
-      <div class="card"><div class="lbl">3 · Who to call <span>${sel.length} of ${people.length} <button class="linkbtn" data-all="1">All</button><button class="linkbtn" data-all="0">None</button></span></div>
-        <div class="people">${people.map((s) => {
+        ${warn ? `<div class="warnline">${I('alert', 16)} ${warn}</div>` : ''}
+      </div>
+      ${sec(`Who to call <span class="count">${sel.length}/${people.length}</span>`, people.length ? `<span class="sec-acts"><button class="linkbtn" data-all="1">All</button><button class="linkbtn" data-all="0">None</button></span>` : '')}
+      <div class="list">${people.map((s) => {
           const on = form.pick.has(s.id);
           const i = order.indexOf(s.id);
           const standby = on && need && i >= need;
-          return `<button class="pp ${on ? 'on' : ''} ${standby ? 'standby' : ''}" data-who="${s.id}" aria-pressed="${on}"><span class="box">${on ? '✓' : ''}</span>
-            <span><b>${esc(s.name)}${s.note ? `<span class="tag">${esc(s.note)}</span>` : ''}</b>
-            <span class="sub">${!on ? (s.call_at ? `called at ${esc(shortHm(s.call_at))}` : `${s.call_ahead_min} min ahead`) : standby ? `Standby #${i - need + 1}: called if someone can't` : `Phoned ${esc(whenText(dueFor(s, start)))}`}</span></span></button>`;
-        }).join('') || `<p class="empty">No ${esc(crewName(form.crew).toLowerCase())} yet.<br><button class="linkbtn" data-go="crews">Add them under Crews</button></p>`}</div></div>
-      ${sel.length > 1 ? `<div class="card"><div class="lbl">4 · How many do you need?</div>
-        <div class="stepper"><button class="round" data-need-step="-1" aria-label="Fewer">−</button><b>${n && n < sel.length ? n : 'All'}</b><button class="round" data-need-step="1" aria-label="More">+</button>
-          ${n && n < sel.length ? '<button class="linkbtn" data-need="0">Everyone</button>' : ''}</div>
-        <div class="small mut">${need ? `Phones ${need} first. Someone says no or misses it: the next one is called. Once ${need} say yes, the rest aren't called.` : 'Everyone ticked is phoned.'}</div></div>` : ''}
-      <details class="card more"><summary>More: where, message, call now</summary>
+          return `<button class="pp ${on ? 'on' : ''} ${standby ? 'standby' : ''}" data-who="${s.id}" aria-pressed="${on}">${av(s.name)}
+            <span class="pp-t"><b>${esc(s.name)}${s.note ? ` <span class="tag">${esc(s.note)}</span>` : ''}</b>
+            <small>${!on ? (s.call_at ? `Called at ${esc(shortHm(s.call_at))}` : `${s.call_ahead_min} min ahead`) : standby ? `Standby #${i - need + 1} · called if someone can't` : `Phoned ${esc(whenText(dueFor(s, start)))}`}</small></span>
+            <span class="tick">${on ? I(standby ? 'clock' : 'check', 18) : ''}</span></button>`;
+        }).join('') || `<div class="card empty"><b>No ${esc(crewName(form.crew).toLowerCase())} yet</b><button class="linkbtn" data-go="crews">Add them under Crews</button></div>`}</div>
+      ${sel.length > 1 ? `${sec('How many do you need?')}<div class="card">
+        <div class="stepper"><button class="round" data-need-step="-1" aria-label="Fewer">${I('minus', 24)}</button><b>${n && n < sel.length ? n : 'All'}</b><button class="round" data-need-step="1" aria-label="More">${I('plus', 24)}</button></div>
+        <div class="hint">${need ? `Phones ${need} first. If someone says no or misses it, the next one is called. Once ${need} say yes, the rest aren't called.` : 'Everyone ticked is phoned.'}
+          ${n && n < sel.length ? ' <button class="linkbtn" data-need="0">Call everyone</button>' : ''}</div></div>` : ''}
+      <details class="card more"><summary>${I('msg', 18)}<span>Message &amp; options</span></summary>
         <label class="field">Where they report<input id="f-place" value="${esc(form.place)}" maxlength="120"></label>
         <label class="field">Anything else to say (optional)<input id="f-note" value="${esc(form.note)}" maxlength="160" placeholder="e.g. Downtown route first"></label>
         <label class="field">Your own message (optional)<textarea id="f-script" maxlength="300" placeholder="${esc(data.phrases?.intros?.[form.crew] || '')}">${esc(form.script)}</textarea></label>
-        <div class="says" id="f-says"><b>They'll hear:</b> “${esc(callWords())}”</div>
-        <label class="check"><input type="checkbox" id="f-now" ${form.now ? 'checked' : ''}> Call them right now (not at their usual times)</label>
+        <div class="says" id="f-says"><b>They'll hear</b>“${esc(callWords())}”</div>
+        <label class="switch"><input type="checkbox" id="f-now" ${form.now ? 'checked' : ''}><span></span>Call them right now (not at their usual times)</label>
         <label class="field">Text me the results (optional)<input id="f-notify" value="${esc(form.notify)}" inputmode="tel" placeholder="Your cell"></label>
       </details>
       <div class="go">
-        <div class="sum">${sel.length ? `Start ${esc(whenText(start))} · first call ${form.now ? 'right away' : esc(fromNow(firstCall))}` : 'Tick who to call'}</div>
-        <button class="btn y big" data-start ${sel.length ? '' : 'disabled'}>📞 Call ${need || sel.length || ''} ${esc(crewOne(form.crew, need || sel.length))}</button>
+        <div class="sum">${sel.length ? `${I('clock', 14)} Start ${esc(whenText(start))} · first call ${form.now ? 'right away' : esc(fromNow(firstCall))}` : 'Tick who to call'}</div>
+        <button class="btn y big" data-start ${sel.length ? '' : 'disabled'}>${I('phone', 20)} Call ${need || sel.length || ''} ${esc(crewOne(form.crew, need || sel.length))}</button>
       </div>`;
   }
 
@@ -171,11 +207,12 @@
     const need = needNow();
     const start = at(form.day, form.time);
     const firstCall = new Date(Math.min(...sel.map((s) => dueFor(s, start).getTime())));
-    sheet(`<h3>Call ${need || sel.length} ${esc(crewOne(form.crew, need || sel.length))}?</h3>
-      <div class="small">Start <b>${esc(whenText(start))}</b> at ${esc(form.place || 'the yard')}.<br>First call <b>${form.now ? 'right away' : `${esc(whenText(firstCall))} (${esc(fromNow(firstCall))})`}</b>.
-        ${need ? `<br>${sel.length - need} on standby.` : ''}</div>
-      <div class="says">“${esc(callWords())}”</div>
-      <div class="acts"><button class="btn y big" data-start-yes>Yes, start calling</button><button class="btn big" data-close>Not yet</button></div>`);
+    sheet(`<div class="sheet-ic">${CREW_ICON(form.crew, 30)}</div><h3>Call ${need || sel.length} ${esc(crewOne(form.crew, need || sel.length))}?</h3>
+      <div class="facts"><div>${I('clock', 16)}<span>Start <b>${esc(whenText(start))}</b></span></div><div>${I('pin', 16)}<span>${esc(form.place || 'the yard')}</span></div>
+        <div>${I('phone', 16)}<span>First call <b>${form.now ? 'right away' : `${esc(whenText(firstCall))} (${esc(fromNow(firstCall))})`}</b></span></div>
+        ${need ? `<div>${I('users', 16)}<span>${sel.length - need} on standby</span></div>` : ''}</div>
+      <div class="says"><b>They'll hear</b>“${esc(callWords())}”</div>
+      <div class="acts"><button class="btn y big" data-start-yes>Yes, start calling</button><button class="btn big ghost" data-close>Not yet</button></div>`);
   }
   async function startNow(btn) {
     btn.disabled = true; btn.textContent = 'Starting…';
@@ -190,9 +227,10 @@
 
   // ---------- Who's coming ----------
   const STATUS = {
-    coming: ['✅ Coming', 'ok'], not_coming: ["❌ Can't", 'no'], no_answer: ['📵 No answer', 'no'], failed: ['📵 No answer', 'no'], calling: ['📞 Ringing', 'ring'],
-    no_answer_retry: ['🔁 Missed', 'ring'], waiting: ['⏳ Waiting', 'wait'], reserve: ['⏸ Standby', 'zz'], not_needed: ['💤 Not needed', 'zz'], cancelled: ['Not called', 'zz'],
+    coming: ['Coming', 'ok'], not_coming: ["Can't", 'no'], no_answer: ['No answer', 'no'], failed: ['No answer', 'no'], calling: ['Ringing', 'ring'],
+    no_answer_retry: ['Missed', 'ring'], waiting: ['Waiting', 'wait'], reserve: ['Standby', 'zz'], not_needed: ['Not needed', 'zz'], cancelled: ['Not called', 'zz'],
   };
+  const pill = (st) => `<span class="st ${STATUS[st]?.[1] || ''}"><i></i>${esc(STATUS[st]?.[0] || st)}</span>`;
   function personSub(p) {
     const due = fromSql(p.due_at);
     if (p.status === 'waiting') return due > new Date() ? `Phoned ${whenText(due)} (${fromNow(due)})` : 'Calling…';
@@ -206,80 +244,88 @@
   }
   // A yes counts as came in. Only the corrections show: said yes but didn't show, or came without saying yes.
   const cameLine = (p) => {
-    if (p.came_in === 0 || p.came_in === false) return `<div class="came n">✗ Didn't show${p.came_in_by ? ` · marked by ${esc(p.came_in_by)}` : ''}</div>`;
-    if ((p.came_in === 1 || p.came_in === true) && p.status !== 'coming') return `<div class="came y">✓ Came in anyway${p.came_in_by ? ` · marked by ${esc(p.came_in_by)}` : ''}</div>`;
+    if (p.came_in === 0 || p.came_in === false) return `<span class="came n">${I('x', 13)} Didn't show${p.came_in_by ? ` · marked by ${esc(p.came_in_by)}` : ''}</span>`;
+    if ((p.came_in === 1 || p.came_in === true) && p.status !== 'coming') return `<span class="came y">${I('check', 13)} Came in anyway${p.came_in_by ? ` · marked by ${esc(p.came_in_by)}` : ''}</span>`;
     return '';
   };
+  function ring(value, goal) {
+    const r = 34; const c = 2 * Math.PI * r; const f = Math.max(0, Math.min(1, goal ? value / goal : 0));
+    return `<svg class="ring" viewBox="0 0 80 80" width="96" height="96" aria-hidden="true"><circle cx="40" cy="40" r="${r}" class="ring-bg"/>
+      <circle cx="40" cy="40" r="${r}" class="ring-fg" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 40 40)"/></svg>`;
+  }
   function callCard(c) {
     const isRun = c.status === 'running';
     const called = c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
     const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
     const start = fromSql(c.start_at);
     const goal = c.need || called.length || 1;
+    const coming = c.counts.coming || 0;
     const groups = isRun
       ? [['Coming', ['coming']], ['Being called', ['calling', 'no_answer_retry', 'waiting']], ['On standby', ['reserve']], ["Can't / no answer", ['not_coming', 'no_answer', 'failed']], ['Not needed', ['not_needed']]]
       : [['Said yes', ['coming']], ["Can't / no answer", ['not_coming', 'no_answer', 'failed']], ['Not needed', ['not_needed']], ['Not called', ['cancelled', 'reserve', 'waiting', 'calling', 'no_answer_retry']]];
     const list = groups.map(([title, sts]) => {
       const ps = c.people.filter((p) => sts.includes(p.status));
-      return ps.length ? `<div class="grp">${title} · ${ps.length}</div><div class="rows">${ps.map((p) => `<button class="row" data-person="${p.id}" data-call="${c.id}">
-        <span><b>${esc(p.name)}</b><span class="sub">${esc(personSub(p))}</span>${cameLine(p)}</span>
-        <span class="st ${STATUS[p.status]?.[1] || ''}">${STATUS[p.status]?.[0] || esc(p.status)}</span></button>`).join('')}</div>` : '';
+      return ps.length ? `${sec(`${title} <span class="count">${ps.length}</span>`)}<div class="list">${ps.map((p) => `<button class="row" data-person="${p.id}" data-call="${c.id}">
+        ${av(p.name)}<span class="pp-t"><b>${esc(p.name)}</b><small>${esc(personSub(p))}</small>${cameLine(p)}</span>${pill(p.status)}</button>`).join('')}</div>` : '';
     }).join('');
-    return `<section class="card" style="padding:10px">
-      <div class="hero ${isRun ? '' : c.status === 'cancelled' ? 'cancelled' : 'done'}">
-        <div class="k">${CREW_IC[c.crew] || ''} ${esc(c.crew_name)} · ${isRun ? 'calling now' : c.status === 'cancelled' ? 'cancelled' : 'last call-out'}</div>
-        <h2>Start ${esc(shortHm(c.start_time))} · ${esc(dayWord(ymdOf(start)))}</h2>
-        <div class="s">${esc(c.place)}${c.need ? ` · need ${c.need}` : ''}</div>
-        <div class="nums"><div><b>${c.counts.coming || 0}${c.need ? `<small>/${c.need}</small>` : ''}</b><span>coming</span></div>
+    const state = isRun ? 'run' : c.status === 'cancelled' ? 'cancelled' : 'done';
+    return `<section class="callout">
+      <div class="hero ${state}">
+        <div class="hero-k">${CREW_ICON(c.crew, 18)} ${esc(c.crew_name)} · ${isRun ? '<span class="pulse"></span>calling now' : c.status === 'cancelled' ? 'cancelled' : 'last call-out'}</div>
+        <div class="hero-main">
+          <div class="ringwrap">${ring(coming, goal)}<div><b>${coming}</b><small>${c.need ? `of ${c.need}` : 'coming'}</small></div></div>
+          <div class="hero-t"><h2>Start ${esc(shortHm(c.start_time))}</h2><span>${esc(dayWord(ymdOf(start)))}</span><span>${I('pin', 14)} ${esc(c.place)}</span></div>
+        </div>
+        <div class="nums"><div><b>${coming}</b><span>coming</span></div>
           ${isRun ? `<div><b>${(c.counts.calling || 0) + (c.counts.waiting || 0) + (c.counts.no_answer_retry || 0)}</b><span>being called</span></div>` : `<div><b>${c.counts.came_in || 0}</b><span>came in</span></div>`}
           <div><b>${(c.counts.not_coming || 0) + missed}</b><span>can't / missed</span></div></div>
-        ${isRun ? `<div class="bar"><i style="width:${Math.min(100, Math.round(100 * (c.counts.coming || 0) / goal))}%"></i></div>` : ''}
-        ${!isRun && called.length ? '<div class="mark">A yes counts as came in. Tap someone who said yes but didn\'t show, or who came without saying yes.</div>' : ''}
+        ${!isRun && called.length ? `<div class="mark">${I('check', 15)} A yes counts as came in. Tap anyone who said yes but didn't show, or came without saying yes.</div>` : ''}
       </div>
       ${list}
-      ${isRun ? `<button class="btn red big" data-cancel="${c.id}">Cancel the ${esc(c.crew_name.toLowerCase())} call-out</button>`
-        : `<button class="linkbtn" data-clear="${c.id}">Done checking: clear this off the screen</button>`}
+      ${isRun ? `<button class="btn red big" data-cancel="${c.id}">${I('stop', 18)} Cancel the ${esc(c.crew_name.toLowerCase())} call-out</button>`
+        : `<button class="btn ghost" data-clear="${c.id}">${I('check', 16)} Done checking: clear this off the screen</button>`}
     </section>`;
   }
   function liveView() {
     const runs = running();
     const crewsRunning = new Set(runs.map((c) => c.crew));
     const lasts = (data.lasts || []).filter((c) => !crewsRunning.has(c.crew));
-    if (!runs.length && !lasts.length) return `<div class="card empty"><b>No call-outs right now</b>Start one from the Call tab.<br><br><button class="btn y" data-go="call">📞 Start a call-out</button></div>`;
-    return runs.map(callCard).join('') + (lasts.length ? `${runs.length ? '<div class="grp">Last call-outs</div>' : ''}${lasts.map(callCard).join('')}` : '');
+    if (!runs.length && !lasts.length) return `<div class="card empty big">${I('phone', 34)}<b>No call-outs right now</b>Start one from the Call tab.<button class="btn y" data-go="call">Start a call-out</button></div>`;
+    return runs.map(callCard).join('') + (lasts.length ? `${runs.length ? sec('Last call-outs') : ''}${lasts.map(callCard).join('')}` : '');
   }
   function personSheet(callId, personId) {
     const c = [...running(), ...(data.lasts || []), ...(hist.data?.calls || [])].find((x) => x.id === callId);
     const p = c?.people.find((x) => x.id === personId);
     if (!p) return;
     const isRun = c.status === 'running';
-    const a = (act, label, cls = '') => `<button class="btn big ${cls}" data-act="${act}" data-id="${p.id}">${label}</button>`;
-    sheet(`<h3>${esc(p.name)}</h3><div class="small mut">${STATUS[p.status]?.[0] || ''} · ${esc(personSub(p))}</div>
+    const a = (act, label, cls = '', ic = '') => `<button class="btn big ${cls}" data-act="${act}" data-id="${p.id}">${ic ? I(ic, 18) : ''}${label}</button>`;
+    sheet(`<div class="sheet-person">${av(p.name)}<div><h3>${esc(p.name)}</h3><div class="sub">${pill(p.status)} ${esc(personSub(p))}</div></div></div>
       <div class="acts">
         <div class="lbl">${p.status === 'coming' ? 'They said yes' : 'They didn\'t say yes'}</div>
-        ${cameLine(p) ? `${cameLine(p)}${a('unmark', p.status === 'coming' ? 'Undo: they did come in' : 'Undo: they didn\'t come in')}`
-          : p.status === 'coming' ? a('no_show', "✗ They didn't show up", 'red') : a('came_in', '✓ They came in anyway', 'y')}
+        ${cameLine(p) ? `<div>${cameLine(p)}</div>${a('unmark', p.status === 'coming' ? 'Undo: they did come in' : 'Undo: they didn\'t come in', 'ghost')}`
+          : p.status === 'coming' ? a('no_show', "They didn't show up", 'red', 'x') : a('came_in', 'They came in anyway', 'y', 'check')}
         ${isRun ? `<div class="lbl">Their answer</div>
-          ${['waiting', 'no_answer_retry', 'reserve', 'no_answer', 'failed', 'not_coming', 'not_needed'].includes(p.status) ? a('call_now', '📞 Phone them now', 'dark') : ''}
-          <div class="grid2">${p.status !== 'coming' ? a('coming', '✅ Coming') : ''}${p.status !== 'not_coming' ? a('not_coming', "❌ Can't") : ''}</div>` : ''}
-        ${p.phone ? `<a class="btn big" href="tel:${esc(p.phone)}" style="text-align:center;text-decoration:none">☎ Call ${esc(p.name.split(' ')[0])} yourself</a>` : ''}
-        <button class="btn big" data-close>Close</button>
+          ${['waiting', 'no_answer_retry', 'reserve', 'no_answer', 'failed', 'not_coming', 'not_needed'].includes(p.status) ? a('call_now', 'Phone them now', 'dark', 'phone') : ''}
+          <div class="grid2">${p.status !== 'coming' ? a('coming', 'Coming', 'okb', 'check') : ''}${p.status !== 'not_coming' ? a('not_coming', "Can't", 'ghost', 'x') : ''}</div>` : ''}
+        ${p.phone ? `<a class="btn big ghost" href="tel:${esc(p.phone)}">${I('phone', 18)} Call ${esc(p.name.split(' ')[0])} yourself</a>` : ''}
+        <button class="btn big ghost" data-close>Close</button>
       </div>`);
   }
 
   // ---------- Crews ----------
   function crewsView() {
     const notSent = data.shovelers.filter((s) => s.active && !s.setup_texted_at).length;
-    return `${notSent ? `<div class="card"><b>${notSent} not set up yet</b><div class="small">So the call rings at night, each person gets a text to reply SNOW, then our number to save as a contact.</div>
-        <button class="btn y" data-setup>Send the setup text to the ${notSent}</button></div>` : ''}
+    return `${notSent ? `<div class="card note">${I('bell', 22)}<div><b>${notSent} not set up yet</b><div class="hint">So the call rings at night, each person gets a text to reply SNOW, then our number to save as a contact.</div>
+        <button class="btn y" data-setup>${I('send', 16)} Send the setup text to the ${notSent}</button></div></div>` : ''}
       ${Object.entries(data.crews).map(([k, c]) => {
         const list = inCrew(k, true);
-        return `<div class="grp">${CREW_IC[k] || ''} ${esc(c.name)} · ${list.filter((s) => s.active).length} · usually ${esc(shortHm(c.start))}</div>
-          <div class="rows">${list.map((s) => `<div class="crow ${s.active ? '' : 'off'}"><span><b>${esc(s.name)}</b>${s.note ? ` <span class="sub">· ${esc(s.note)}</span>` : ''}
-              <span class="sub" style="display:block">${s.call_at ? `called at ${esc(shortHm(s.call_at))}` : `${s.call_ahead_min} min ahead`}${s.active ? '' : ' · not called'}${s.setup_replied_at ? '' : s.setup_texted_at ? ' · waiting for SNOW' : ' · <span class="warn">not set up</span>'}</span></span>
-            <a class="tel" href="tel:${esc(s.phone)}" aria-label="Call ${esc(s.name)}">☎</a><button class="edit" data-edit="${s.id}" aria-label="Edit ${esc(s.name)}">✎</button></div>`).join('') || '<div class="small mut" style="padding:4px 2px">Nobody yet.</div>'}</div>`;
+        return `${sec(`${CREW_ICON(k, 18)} ${esc(c.name)} <span class="count">${list.filter((s) => s.active).length}</span>`, `<span class="sec-note">usually ${esc(shortHm(c.start))}</span>`)}
+          <div class="list">${list.map((s) => `<div class="crow ${s.active ? '' : 'off'}">
+            <button class="crow-main" data-edit="${s.id}" aria-label="Edit ${esc(s.name)}">${av(s.name)}<span class="pp-t"><b>${esc(s.name)}${s.note ? ` <span class="tag">${esc(s.note)}</span>` : ''}</b>
+              <small>${s.call_at ? `Called at ${esc(shortHm(s.call_at))}` : `${s.call_ahead_min} min ahead`}${s.active ? '' : ' · not called'}${s.setup_replied_at ? '' : s.setup_texted_at ? ' · waiting for SNOW' : ' · <span class="warn">not set up</span>'}</small></span></button>
+            <a class="iconbtn ok" href="tel:${esc(s.phone)}" aria-label="Call ${esc(s.name)}">${I('phone', 18)}</a></div>`).join('') || '<div class="card empty">Nobody yet.</div>'}</div>`;
       }).join('')}
-      <button class="btn y big" data-edit="new">+ Add someone</button>
+      <button class="btn y big" data-edit="new">${I('plus', 20)} Add someone</button>
       ${reportCard()}`;
   }
   // ---------- the morning report (who came in), texted at a set time ----------
@@ -290,14 +336,14 @@
     const crews = Object.entries(data.crews);
     const toNames = report.to.map((p) => data.shovelers.find((s) => s.phone === p)?.name || pretty(p)).join(', ');
     if (!can) {
-      return `<div class="card"><div class="lbl">Morning report</div><div class="small">${report.to.length ? `At <b>${esc(shortHm(report.time))}</b>, ${esc(toNames)} is texted who came in (${report.crews.map((k) => esc(crewName(k).toLowerCase())).join(', ')}).` : 'Not set up.'}</div></div>`;
+      return `${sec('Morning report')}<div class="card"><div class="hint">${report.to.length ? `At <b>${esc(shortHm(report.time))}</b>, ${esc(toNames)} is texted who came in (${report.crews.map((k) => esc(crewName(k).toLowerCase())).join(', ')}).` : 'Not set up.'}</div></div>`;
     }
-    return `<form class="card" id="rp"><div class="lbl">Morning report: who came in</div>
-      <div class="small mut">Texted once a day after a call-out: who came in, who said yes but didn't show, who said no, and who didn't answer.</div>
+    return `${sec('Morning report')}<form class="card" id="rp">
+      <div class="hint">Texted once a day after a call-out: who came in, who said yes but didn't show, who said no, and who didn't answer.</div>
       <label class="field">Send it at<input type="time" name="time" value="${esc(report.time)}"></label>
       <label class="field">To (cell numbers, comma between)<input name="to" inputmode="tel" value="${esc(report.to.map(pretty).join(', '))}" placeholder="e.g. 705-773-2552"></label>
       <div class="field">For these crews<div class="seg wrap">${crews.map(([k, c]) => `<label class="chip ${report.crews.includes(k) ? 'on' : ''}"><input type="checkbox" name="crews" value="${k}" ${report.crews.includes(k) ? 'checked' : ''} hidden> ${esc(c.name)}</label>`).join('')}</div></div>
-      <div class="grid2"><button class="btn y" type="submit">Save</button><button class="btn" type="button" data-report-send>Send it now</button></div></form>`;
+      <div class="grid2"><button class="btn y" type="submit">Save</button><button class="btn ghost" type="button" data-report-send>${I('send', 16)} Send it now</button></div></form>`;
   }
   function personForm(id) {
     const s = id === 'new' ? null : data.shovelers.find((x) => x.id === Number(id));
@@ -310,10 +356,10 @@
         <label class="field">Phone them<select name="call_ahead_min">${[...new Set([...AHEAD, ahead])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m === ahead ? 'selected' : ''}>${m} min before the start</option>`).join('')}</select></label>
         <label class="field">Or always at a set time (optional)<input type="time" name="call_at" value="${esc(s?.call_at || '')}"></label>
         <label class="field">Note (optional)<input name="note" value="${esc(s?.note || '')}" maxlength="80" placeholder="e.g. Sidewalk blower"></label>
-        ${s ? `<label class="check"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Call them</label>` : ''}
+        ${s ? `<label class="switch"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}><span></span>Call them</label>` : ''}
         <button class="btn y big" type="submit">Save</button>
         ${s ? `<button class="btn red big" type="button" data-remove="${s.id}">Remove ${esc(s.name)}</button>` : ''}
-        <button class="btn big" type="button" data-close>Cancel</button>
+        <button class="btn big ghost" type="button" data-close>Cancel</button>
       </form>`);
     $('#pf').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -339,11 +385,11 @@
   function historyView() {
     const r = histRange();
     if (!hist.data) loadHistory().then(render).catch((err) => toast(err.message));
-    return `<div class="card">${window.SNOW_HISTORY.render(hist.data, hist, {
+    return window.SNOW_HISTORY.render(hist.data, hist, {
       personAttrs: (p, c) => `data-person="${p.id}" data-call="${c.id}"`,
       hint: "A yes counts as came in. Tap Fix to correct one: said yes but didn't show, or came in without saying yes.",
       csv: `/api/snow/history.csv?from=${r.from}&to=${r.to}`,
-    })}</div>`;
+    });
   }
 
   // ---------- sheet ----------
@@ -377,8 +423,8 @@
         await load(); if (hist.data) await loadHistory(); return render();
       }
       if (d.cancel) {
-        sheet(`<h3>Cancel this call-out?</h3><div class="small">Nobody else will be phoned. Anyone already coming is told.</div>
-          <div class="acts"><button class="btn red big" data-cancel-yes="${d.cancel}">Yes, cancel it</button><button class="btn big" data-close>Keep calling</button></div>`);
+        sheet(`<h3>Cancel this call-out?</h3><div class="hint">Nobody else will be phoned. Anyone already coming is told.</div>
+          <div class="acts"><button class="btn red big" data-cancel-yes="${d.cancel}">Yes, cancel it</button><button class="btn big ghost" data-close>Keep calling</button></div>`);
         return;
       }
       if (d.cancelYes) { await api(`/snow/${d.cancelYes}/cancel`, { method: 'POST' }); closeSheet(); toast('Call-out cancelled'); await load(); return render(); }
@@ -407,7 +453,7 @@
     const id = e.target.id;
     if (id === 'f-place') form.place = e.target.value; else if (id === 'f-note') form.note = e.target.value; else if (id === 'f-script') form.script = e.target.value;
     else if (id === 'f-notify') form.notify = e.target.value; else return;
-    const says = $('#f-says'); if (says) says.innerHTML = `<b>They'll hear:</b> “${esc(callWords())}”`;
+    const says = $('#f-says'); if (says) says.innerHTML = `<b>They'll hear</b>“${esc(callWords())}”`;
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'f-now') { form.now = e.target.checked; render(); }
@@ -425,10 +471,12 @@
 
   // ---------- menu ----------
   $('#sa-menu').addEventListener('click', () => {
-    sheet(`<h3>${esc(me?.user?.name || '')}</h3><div class="acts">
-      ${me?.can?.dispatch ? '<a class="btn big" href="/" style="text-align:center;text-decoration:none">Open the full dispatch site</a>' : ''}
-      <button class="btn big" data-install-help>📲 How to install this app</button>
-      <button class="btn big" data-logout>Log out</button><button class="btn big" data-close>Close</button></div>`);
+    sheet(`<div class="sheet-person">${av(me?.user?.name || '?')}<div><h3>${esc(me?.user?.name || '')}</h3><div class="sub">${esc(me?.user?.email || '')}</div></div></div>
+      <div class="acts menu">
+      ${me?.can?.dispatch ? `<a class="mi" href="/">${I('grid', 20)}<span>Open the full dispatch site</span>${I('chev', 18)}</a>` : ''}
+      ${standalone() ? '' : `<button class="mi" data-install-help>${I('download', 20)}<span>Install this app on your phone</span>${I('chev', 18)}</button>`}
+      <button class="mi" data-logout>${I('logout', 20)}<span>Log out</span>${I('chev', 18)}</button>
+      <button class="btn big ghost" data-close>Close</button></div>`);
   });
   document.addEventListener('click', async (e) => {
     if (e.target.closest('[data-logout]')) { await fetch('/api/logout', { method: 'POST' }); location.href = '/login?next=/snow-app'; }
@@ -438,20 +486,24 @@
   });
 
   // ---------- install ----------
+  // Android: the Adams Bros app file (it installs every time; Chrome's own "Install app" fails on some phones).
+  // iPhone: Safari's Share → Add to Home Screen.
   let deferred = null;
-  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || document.referrer.startsWith('android-app://');
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; installHelp(); });
+  const isAndroid = /android/i.test(navigator.userAgent);
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; });
   function installHelp(force = false) {
     if (standalone()) { if (force) toast('Already installed: you are using the app'); return; }
     let hidden = false; try { hidden = localStorage.getItem('sa-install-hidden') === '1'; } catch { /* */ }
     if (hidden && !force) return;
     const box = $('#sa-install');
-    const x = '<button class="x" data-install-hide aria-label="Hide">✕</button>';
+    const x = `<button class="x" data-install-hide aria-label="Hide">${I('x', 18)}</button>`;
     box.innerHTML = isIOS
-      ? `<div>📲 <b>Install:</b> in Safari tap <b>Share</b> ⬆︎ then <b>Add to Home Screen</b>.</div>${x}`
-      : deferred ? `<div>📲 <b>Install the Adams Bros app</b> on this phone: its own icon, full screen.</div>${x}<button class="btn y" data-install>Install</button>`
-      : `<div>📲 <b>Install:</b> in Chrome tap <b>⋮</b> then <b>Install app</b> (or <b>Add to Home screen</b>).</div>${x}`;
+      ? `<img src="/brand/app-192.png" alt=""><div><b>Install the app</b><span>In Safari tap <b>Share</b>, then <b>Add to Home Screen</b>.</span></div>${x}`
+      : isAndroid ? `<img src="/brand/app-192.png" alt=""><div><b>Get the Android app</b><span>Download, tap Open, then Install.</span></div>${x}
+        <a class="btn y" href="/download/adams-bros.apk" download>${I('download', 16)} Download</a>`
+      : `<img src="/brand/app-192.png" alt=""><div><b>Install the app</b><span>Open this page on your phone to install it.</span></div>${x}`;
     box.hidden = false;
     if (force) { closeSheet(); window.scrollTo(0, 0); }
   }
@@ -460,12 +512,12 @@
   (async () => {
     try {
       me = await api('/me');
-      $('#sa-who').textContent = me.user?.name || '';
+      $('#sa-who').textContent = initials(me.user?.name || '?');
+      $('#sa-menu').style.setProperty('--h', hue(me.user?.name || '?'));
       await load();
       go(running().length ? 'live' : 'call');
-      // On a phone or tablet: how to install (Android swaps in an Install button when Chrome offers one).
       if (window.matchMedia('(pointer: coarse)').matches) installHelp();
-    } catch (err) { main.innerHTML = `<div class="card empty"><b>Couldn't load</b>${esc(err.message)}<br><br><button class="btn y" onclick="location.reload()">Try again</button></div>`; }
+    } catch (err) { main.innerHTML = `<div class="card empty"><b>Couldn't load</b>${esc(err.message)}<button class="btn y" onclick="location.reload()">Try again</button></div>`; }
     // Keep the live board fresh: every 8 s while a call-out runs, and whenever the app comes back to the front.
     setInterval(async () => { if (!document.hidden && running().length && $('#sa-sheet').hidden) { try { await load(); if (view !== 'call') render(); } catch { /* next time */ } } }, 8000);
     document.addEventListener('visibilitychange', async () => { if (!document.hidden) { try { await load(); render(); } catch { /* */ } } });

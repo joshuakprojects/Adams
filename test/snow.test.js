@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 
 process.env.TWILIO_ACCOUNT_SID = '';
 const { testDb } = require('./helpers');
-const { createSnow, zonedTime, sayTime } = require('../src/snow');
+const { createSnow, zonedTime, sayTime, heard } = require('../src/snow');
 
 const TZ = 'America/Toronto';
 
@@ -54,8 +54,8 @@ test('snow call: each shoveler phoned and texted at their own call-ahead time; k
   assert.match(texts[0].body, /^ADAMS BROS SNOW CALL: start 4 AM at the yard\. Bring your own shovel\. Reply 1/);
   const token = calls[0].url.split('/').pop();
   const twiml = await snow.voiceTwiml(token);
-  assert.match(twiml, /<Gather numDigits="1"[^>]*action="\/voice\/snow\/[\w-]+\/answer"/);
-  assert.match(twiml, /Wakey wakey, eggs and bakey! Are you available to shovel this morning\? Start at 4 AM\. Report to the yard\. Bring your own shovel\. Press 1 for yes\. Press 2 for no\./);
+  assert.match(twiml, /<Gather input="dtmf speech" numDigits="1"[^>]*action="\/voice\/snow\/[\w-]+\/answer"/);
+  assert.match(twiml, /Wakey wakey, eggs and bakey! Are you available to shovel this morning\? Start at 4 AM\. Report to the yard\. Bring your own shovel\. Say yes, or press 1\. Say no, or press 2\./);
   assert.match(await snow.voiceAnswer(token, '1'), /Thank you\. See you there\. Start at 4 AM\. Report to the yard\./);
   await snow.voiceStatus(token, 'completed'); // after pressing 1: stays "coming"
 
@@ -70,6 +70,8 @@ test('snow call: each shoveler phoned and texted at their own call-ahead time; k
   assert.equal(texts.at(-1).to, '+17055550100');
   assert.equal(texts.at(-1).body, "ADAMS BROS SNOW CALL 4 AM: 1 coming (Bob Smith). Can't: Sue Lee.");
   assert.equal(await snow.handleReply('+17055550302', '1'), null, 'no call-out running: not a snow reply');
+  const sueH = (await snow.history({ from: '2026-12-01', to: '2026-12-31' })).people.find((p) => p.name === 'Sue Lee');
+  assert.deepEqual([sueH.said_no, sueH.last_said_no], [1, '2026-12-03'], 'who said no is tracked');
 });
 
 test('snow call: no answer is called again 5 minutes later, 3 calls at most; everyone-now mode; cancel', async (t) => {
@@ -146,6 +148,16 @@ test('the overnight snow dispatcher login: the Snow call and nothing else', asyn
   assert.ok(manifest.icons.some((i) => i.sizes === '512x512'));
   assert.equal((await page('/sw.js', false)).status, 200);
   assert.match(await (await page('/login', false)).text(), /rel="manifest" href="\/app.webmanifest"/);
+  // The Android app: downloadable from the login page, before logging in; the site vouches for it (so it opens full screen).
+  const login = await (await page('/login', false)).text();
+  assert.match(login, /href="\/download\/adams-bros.apk"/);
+  const apk = await page('/download/adams-bros.apk', false);
+  assert.equal(apk.status, 200);
+  assert.equal(apk.headers.get('content-type'), 'application/vnd.android.package-archive');
+  assert.ok((await apk.arrayBuffer()).byteLength > 100000);
+  const links = await (await page('/.well-known/assetlinks.json', false)).json();
+  assert.equal(links[0].target.package_name, 'ca.adamsbros.dispatch');
+  assert.match(links[0].target.sha256_cert_fingerprints[0], /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 
   // Using the app keeps the login going: a login with 5 days left is good for 30 days again.
   await db.run('UPDATE sessions SET expires_at = ?', new Date(Date.now() + 5 * 864e5).toISOString());
@@ -248,7 +260,7 @@ test("snow call: the dispatcher's own opening replaces the usual one; time, plac
   at('2026-12-03T08:00:00Z');
   await snow.tick();
   const twiml = await snow.voiceTwiml(calls[0].url.split('/').pop());
-  assert.match(twiml, /Big storm last night, we need everyone\. Start at 5:30 AM\. Report to the plaza\. Press 1 for yes\. Press 2 for no\./);
+  assert.match(twiml, /Big storm last night, we need everyone\. Start at 5:30 AM\. Report to the plaza\. Say yes, or press 1\. Say no, or press 2\./);
   assert.doesNotMatch(twiml, /Wakey/);
 });
 
@@ -430,4 +442,24 @@ test('morning report "Send it now": the evening before, it sends tomorrow mornin
   const out = await snow.sendReport();
   assert.equal(out.sent, 1);
   assert.match(texts.at(-1).body, /^ADAMS BROS snow call, Thu, Dec\.? 3\n/);
+});
+
+test('snow call: a spoken yes / no counts like pressing 1 / 2', () => {
+  for (const s of ['Yes', 'yeah', 'Yep, I can', 'Sure.', 'OK coming', 'yes I will be there', 'no problem, I can come', 'sorry yes'])
+    assert.equal(heard(s), '1', s);
+  for (const s of ['No', 'nope', "I can't", 'Not today', 'no sorry I am sick', 'I am unavailable', 'yeah no I cannot'])
+    assert.equal(heard(s), '2', s);
+  for (const s of ['', 'hello?', 'what time'])
+    assert.equal(heard(s), '', s);
+});
+
+test('snow call: answering by voice on the call', async (t) => {
+  const { snow, calls, at, bob } = await setup(t);
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', place: 'the yard', people: [bob.id] }, 'Night Guy');
+  at('2026-12-03T08:00:00Z');
+  await snow.tick();
+  const token = calls[0].url.split('/').pop();
+  assert.match(await snow.voiceAnswer(token, '', 'Hmm what'), /<Gather/, 'not clear: asked again');
+  assert.match(await snow.voiceAnswer(token, '', 'Yeah, I can'), /Thank you\. See you there\./);
+  assert.equal((await snow.get(c.id)).people.find((p) => p.name === 'Bob Smith').status, 'coming');
 });

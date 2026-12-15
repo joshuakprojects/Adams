@@ -3,7 +3,7 @@
  * call-ahead time before the start, e.g. start 4:00 AM → Bob (60 min ahead) is called at 3:00, Sue (30 min) at 3:30.
  *
  * The call is a voice through Twilio: "Wakey wakey, eggs and bakey! Are you available to shovel this morning? Start at
- * 4 AM. Report to the yard. Press 1 for yes. Press 2 for no." The dispatcher can type their own opening instead (script) Pressing a key (or texting back 1 / 2) marks them coming or not. No answer: called again
+ * 4 AM. Report to the yard. Say yes or press 1. Say no or press 2." The dispatcher can type their own opening instead (script) Saying yes / no or pressing a key (or texting back 1 / 2) marks them coming or not. No answer: called again
  * 5 minutes later, up to 3 calls. Each person also gets a text with the details. When everyone is done, the
  * results are texted to the numbers given when the call-out started.
  *
@@ -17,6 +17,16 @@ const crypto = require('node:crypto');
 const config = require('./config');
 const sms = require('./sms');
 const { PHRASES } = require('./voice');
+/** Keys or a spoken answer: "yes" / "no" (and the usual ways of saying them). */
+const GATHER = 'input="dtmf speech" numDigits="1" timeout="8" speechTimeout="auto" language="en-US" hints="yes, no, yeah, yep, nope, I can, I can\'t"';
+/** What someone said on the call → '1' (yes), '2' (no), or '' if it wasn't clear (the question is asked again). */
+function heard(text) {
+  const t = ` ${String(text).toLowerCase().replace(/[^a-z' ]+/g, ' ')} `;
+  const no = /\b(no|nope|nah|not|can't|cannot|can not|won't|unavailable|sick|sorry)\b/.test(t);
+  const yes = /\b(yes|yeah|yep|yup|ya|sure|okay|ok|coming|available|i can|absolutely|definitely|be there)\b/.test(t);
+  if (no && !/\bno problem\b/.test(t)) return yes && !/\b(not|can't|cannot|won't|no)\b/.test(t) ? '1' : '2';
+  return yes ? '1' : '';
+}
 
 // The crews, each called on its own: plowers come in earliest. start: the usual start time.
 const CREWS = {
@@ -403,14 +413,15 @@ function createSnow(db, {
     const action = `/voice/snow/${xml(token)}/answer`;
     const main = await speech(call, 'main');
     return '<?xml version="1.0" encoding="UTF-8"?><Response>'
-      + `<Gather numDigits="1" timeout="8" action="${action}" method="POST">${main}</Gather>`
-      + `<Gather numDigits="1" timeout="8" action="${action}" method="POST">${main}</Gather>`
+      + `<Gather ${GATHER} action="${action}" method="POST">${main}</Gather>`
+      + `<Gather ${GATHER} action="${action}" method="POST">${main}</Gather>`
       + `${await speech(call, 'no_answer')}</Response>`;
   }
-  async function voiceAnswer(token, digits) {
+  async function voiceAnswer(token, digits, said = '') {
     const p = await personByToken(token);
     if (!p) return '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
     const call = await db.get('SELECT * FROM snow_calls WHERE id = ?', p.call_id);
+    if (!digits && said) digits = heard(said);
     if (digits === '1' || digits === '2') {
       const status = await answer(p.id, digits === '1' ? 'coming' : 'not_coming', 'call');
       return `<?xml version="1.0" encoding="UTF-8"?><Response>${await speech(call, status)}</Response>`;
@@ -481,10 +492,10 @@ function createSnow(db, {
         if (p.status === 'cancelled' || p.status === 'reserve' || (p.status === 'not_needed' && !p.attempts)) continue; // never phoned
         const key = p.shoveler_id ? `id${p.shoveler_id}` : `n${p.name}`;
         const t = people.get(key) || { key, name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0,
-          yes_no_show: 0, last_no_show: null, last_missed: null, log: [] };
+          yes_no_show: 0, last_no_show: null, last_missed: null, last_said_no: null, log: [] };
         t.called++;
         if (p.status === 'coming') t.said_yes++;
-        else if (p.status === 'not_coming') t.said_no++;
+        else if (p.status === 'not_coming') { t.said_no++; t.last_said_no = t.last_said_no || c.day; }
         else if (['no_answer', 'failed'].includes(p.status)) { t.missed++; t.last_missed = t.last_missed || c.day; }
         if (cameIn(p)) t.came_in++;
         if (noShow(p)) { t.no_show++; t.last_no_show = t.last_no_show || c.day; if (p.status === 'coming') t.yes_no_show++; }
@@ -500,7 +511,7 @@ function createSnow(db, {
       if (!people.has(key)) {
         const k = crewOf(s.crew);
         people.set(key, { key, name: s.name, crew: k, crew_name: CREWS[k].name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0,
-          yes_no_show: 0, last_no_show: null, last_missed: null, log: [] });
+          yes_no_show: 0, last_no_show: null, last_missed: null, last_said_no: null, log: [] });
       }
     }
     // Streaks, for the leaderboard. Answered: picked up and said yes or no (a missed call ends it).
@@ -662,4 +673,4 @@ function createSnow(db, {
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice, live: () => live };
 }
 
-module.exports = { createSnow, zonedTime, sayTime, SnowError, CREWS };
+module.exports = { createSnow, zonedTime, sayTime, SnowError, CREWS, heard };

@@ -86,6 +86,16 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   // The installable app (phones and computers): install files are public (phones fetch them without the login cookie).
   app.get('/app.webmanifest', (_req, res) => res.type('application/manifest+json').sendFile(path.join(pub, 'app.webmanifest'), { maxAge: '1h' }));
   app.get(['/sw.js', '/snow-sw.js'], (_req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(pub, 'sw.js')));
+  // The Android app (android/): the download, and the link that lets it open this site full screen with no address bar.
+  // APP_CERT_SHA256: the signing key's fingerprint (see android/README.md). Changing the key needs a new one here.
+  const APP_CERT_SHA256 = process.env.ANDROID_CERT_SHA256
+    || '36:71:7F:7F:3F:62:76:2D:F0:D3:23:92:2B:75:8D:86:3D:4F:D1:C0:6A:60:1B:30:BC:56:7D:F8:18:39:B4:47';
+  app.get('/.well-known/assetlinks.json', (_req, res) => res.set('Cache-Control', 'public, max-age=3600').json([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'ca.adamsbros.dispatch', sha256_cert_fingerprints: APP_CERT_SHA256.split(',').map((x) => x.trim()) },
+  }]));
+  app.get(['/download/adams-bros.apk', '/app.apk'], (_req, res) => res.set('Content-Disposition', 'attachment; filename="Adams-Bros.apk"')
+    .set('Cache-Control', 'no-cache').type('application/vnd.android.package-archive').sendFile(path.join(pub, 'download', 'adams-bros.apk')));
   app.get('/offline.html', (_req, res) => res.sendFile(path.join(pub, 'offline.html')));
   app.get('/favicon.ico', (_req, res) => res.sendFile(path.join(pub, 'brand', 'favicon.ico'), { maxAge: '7d' }));
   app.get('/healthz', (_req, res) => res.json({ ok: true, db: db.kind }));
@@ -197,7 +207,7 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   }));
   app.post('/voice/snow/:token/answer', h(async (req, res) => {
     if (!twilioOk(req)) return res.status(403).send('Bad signature');
-    res.type('text/xml').send(await snow.voiceAnswer(req.params.token, String(req.body?.Digits || '')));
+    res.type('text/xml').send(await snow.voiceAnswer(req.params.token, String(req.body?.Digits || ''), String(req.body?.SpeechResult || '')));
   }));
   app.post('/voice/snow/:token/status', h(async (req, res) => {
     if (!twilioOk(req)) return res.status(403).send('Bad signature');

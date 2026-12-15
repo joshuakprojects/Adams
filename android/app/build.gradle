@@ -1,0 +1,36 @@
+// The Android app: a Trusted Web Activity that opens the dispatch site full screen, like an installed app.
+// Build: see android/README.md. The signing key is NOT in the repo (keep it safe: updates must be signed with the same key).
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'ca.adamsbros.dispatch'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'ca.adamsbros.dispatch'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        release {
+            if (project.hasProperty('keystore')) {
+                storeFile file(project.property('keystore'))
+                storePassword project.property('storepass')
+                keyAlias 'adamsbros'
+                keyPassword project.property('storepass')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

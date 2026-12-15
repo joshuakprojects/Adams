@@ -2,7 +2,7 @@
  * A natural voice for the snow call (ElevenLabs text-to-speech) instead of the phone system's computer voice.
  *
  * Record once, use forever: every line is recorded once and kept in the database (voice_clips). The usual lines
- * (the greeting, "Press 1…", the start times 3:00 to 8:00 AM, the usual place) are recorded with one button;
+ * (the greeting, "Say yes, or press 1…", the start times 3:00 to 8:00 AM, the usual place) are recorded with one button;
  * after that the calls need no ElevenLabs key at all. A new place or a one-off note is recorded the first time
  * (when a key is set) and kept too; without a key, just that part is read by the phone system's voice.
  *
@@ -38,7 +38,7 @@ const PHRASES = {
   start: (hm) => `Start at ${sayTime(hm)}.`,
   place: (place) => `Report to ${place}.`,
   note: (note) => (/[.!?]$/.test(note) ? note : `${note}.`),
-  press: 'Press 1 for yes. Press 2 for no.',
+  press: 'Say yes, or press 1. Say no, or press 2.',
   coming: 'Thank you. See you there.',
   not_coming: 'Thank you. We will let the office know.',
   no_answer: 'We did not get an answer. We will try again soon.',
