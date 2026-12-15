@@ -46,7 +46,12 @@
       font: inherit; font-weight: 700; font-size: 16px; padding: 14px; border-radius: 10px; background: #FFD101; color: #111; border: 0; cursor: pointer; }
     .getapp button.alt { background: transparent; color: #FFD101; border: 1.5px solid #4a4a4a; font-size: 14px; padding: 11px; }
     .getapp ol { margin: 0; padding-left: 20px; color: #DADAD6; font-size: 13.5px; line-height: 1.55; }
-    .getapp .os { display: none; } .getapp[data-os="android"] .os.android, .getapp[data-os="ios"] .os.ios, .getapp[data-os="other"] .os.other { display: flex; flex-direction: column; gap: 10px; }
+    .getapp .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #111; border-radius: 12px; padding: 4px; }
+    .getapp .pick button { background: none; color: #B8B8B4; font-size: 15px; padding: 10px; border-radius: 9px; }
+    .getapp .pick button.on { background: #2e2e2e; color: #fff; }
+    .getapp .os { display: none; flex-direction: column; gap: 10px; }
+    .getapp[data-os="android"] .os.android, .getapp[data-os="ios"] .os.ios { display: flex; }
+    .getapp .note { color: #B8B8B4; font-size: 12.5px; margin: 0; }
   </style>
 </head>
 <body>
@@ -65,22 +70,20 @@
     </form>
     <section id="getapp" class="getapp" hidden>
       <div class="t"><img src="/brand/app-192.png" alt=""><div><b>Get the Adams Bros app</b><span>Opens straight to your account, full screen, from its own icon.</span></div></div>
+      <div class="pick" role="tablist"><button type="button" data-os="ios" role="tab">iPhone</button><button type="button" data-os="android" role="tab">Android</button></div>
+      <div class="os ios">
+        <ol><li>Open this page in <b>Safari</b> (not Chrome or Google).</li>
+          <li>Tap <b>Share</b>: the square with the arrow ↑ at the bottom of the screen.</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+          <li>Open <b>Adams Bros</b> from your home screen and log in there.</li></ol>
+        <p class="note">Log in from the home-screen icon: it keeps its own login, separate from Safari.</p>
+      </div>
       <div class="os android">
         <a class="dl" href="/download/adams-bros.apk" download>⬇ Download the Android app</a>
         <ol><li>When it's downloaded, tap <b>Open</b> (or find <b>Adams-Bros.apk</b> in Downloads).</li>
           <li>If your phone asks, tap <b>Settings</b> → turn on <b>Allow from this source</b>, then go back.</li>
           <li>Tap <b>Install</b>. The Adams Bros icon is on your home screen.</li></ol>
         <button type="button" class="alt" id="chrome-install" hidden>Or add it from Chrome instead</button>
-      </div>
-      <div class="os ios">
-        <ol><li>Open this page in <b>Safari</b>.</li>
-          <li>Tap <b>Share</b> (the square with the arrow ↑) at the bottom.</li>
-          <li>Scroll down, tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
-      </div>
-      <div class="os other">
-        <a class="dl" href="/download/adams-bros.apk" download>⬇ Android app (.apk)</a>
-        <ol><li>On an <b>Android</b> phone: open this page on the phone and tap the download button.</li>
-          <li>On an <b>iPhone</b>: open this page in Safari, tap Share, then <b>Add to Home Screen</b>.</li></ol>
       </div>
     </section>
     <div class="foot">Adams Bros Construction · Parry Sound</div>
@@ -107,7 +110,10 @@
       const box = document.getElementById('getapp');
       if (inApp) return;
       const ua = navigator.userAgent;
-      box.dataset.os = /android/i.test(ua) ? 'android' : /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ios' : 'other';
+      // Both are always there; iPhone first (most of the crew), Android first on an Android phone.
+      const show = (os) => { box.dataset.os = os; box.querySelectorAll('.pick button').forEach((b) => { b.classList.toggle('on', b.dataset.os === os); b.setAttribute('aria-selected', b.dataset.os === os); }); };
+      show(/android/i.test(ua) ? 'android' : 'ios');
+      box.querySelectorAll('.pick button').forEach((b) => b.addEventListener('click', () => show(b.dataset.os)));
       box.hidden = false;
       let deferred = null;
       const btn = document.getElementById('chrome-install');
