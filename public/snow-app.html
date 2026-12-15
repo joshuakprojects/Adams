@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Snow Call · Adams Bros</title>
-  <meta name="theme-color" content="#111111">
+  <meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
   <link rel="manifest" href="/app.webmanifest">
   <!-- iPhone: opens full screen from the Home Screen, with its own icon and name -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,25 +14,29 @@
   <meta name="apple-mobile-web-app-title" content="Adams Bros">
   <link rel="apple-touch-icon" href="/brand/app-apple-180.png">
   <link rel="icon" type="image/png" href="/brand/snow-192.png">
-  <link rel="stylesheet" href="/snow-app.css">
   <link rel="stylesheet" href="/snow-history.css">
+  <link rel="stylesheet" href="/snow-app.css">
 </head>
 <body class="snow-app">
   <header class="sa-top">
-    <div class="sa-brand"><img src="/brand/snow-192.png" alt="" width="34" height="34"><div><b>Snow Call</b><span id="sa-who"></span></div></div>
-    <button class="sa-icon" id="sa-menu" aria-label="Menu" aria-haspopup="true">☰</button>
+    <div class="sa-title">
+      <h1>Snow Call</h1>
+      <span id="sa-sub" class="sa-sub"></span>
+    </div>
+    <button class="sa-me" id="sa-menu" aria-label="Menu" aria-haspopup="true"><span id="sa-who">·</span></button>
   </header>
-  <div id="sa-test" class="sa-test" hidden>Test mode: nobody is really phoned</div>
+  <div id="sa-test" class="sa-test" hidden><i></i>Test mode: nobody is really phoned</div>
   <div id="sa-install" class="sa-install" hidden></div>
   <main id="sa-main" class="sa-main" tabindex="-1"><p class="sa-loading">Loading…</p></main>
   <nav class="sa-tabs" aria-label="Snow Call">
-    <button data-view="call" class="on"><span>📞</span>Call</button>
-    <button data-view="live"><span>📋</span>Who's coming<i id="sa-live-n" hidden></i></button>
-    <button data-view="crews"><span>👥</span>Crews</button>
-    <button data-view="history"><span>🕘</span>History</button>
+    <button data-view="call" class="on"><span class="ti" data-ic="phone"></span><em>Call</em></button>
+    <button data-view="live"><span class="ti" data-ic="live"></span><em>Who's coming</em><i id="sa-live-n" hidden></i></button>
+    <button data-view="crews"><span class="ti" data-ic="users"></span><em>Crews</em></button>
+    <button data-view="history"><span class="ti" data-ic="chart"></span><em>History</em></button>
   </nav>
   <div id="sa-sheet" class="sa-sheet" hidden><div class="sa-sheet-bg" data-close></div><div class="sa-sheet-box" role="dialog" aria-modal="true"></div></div>
   <div id="sa-toast" class="sa-toast" role="status" aria-live="polite"></div>
+  <script src="/crew-icons.js"></script>
   <script src="/snow-history.js"></script>
   <script src="/snow-app.js"></script>
 </body>

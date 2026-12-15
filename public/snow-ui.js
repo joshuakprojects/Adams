@@ -12,7 +12,6 @@
   let editing = null; // shoveler id being edited, or 'new'
   const form = { pick: new Set(), need: null, crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', notify: '', confirm: false };
   const hist = { shown: false, range: 'season', crew: 'all', data: null, open: null };
-  const CREW_ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄' };
   const crewName = (k) => data.crews?.[k]?.name || 'Shovellers';
 
   const TZ = 'America/Toronto';
@@ -54,7 +53,7 @@
   // the start time and place, the note, then which key to press. Matches parts().main in src/snow.js.
   const punct = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
   function callWords() {
-    const p = data.phrases || { intro: '', press: 'Press 1 for yes. Press 2 for no.' };
+    const p = data.phrases || { intro: '', press: 'Say yes, or press 1. Say no, or press 2.' };
     const script = form.script.replace(/\s+/g, ' ').trim();
     const note = form.note.trim();
     return [script ? punct(script) : (p.intros?.[form.crew] || p.intro), `Start at ${sayHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`, ...(note ? [punct(note)] : []), p.press].join(' ');
@@ -155,7 +154,7 @@
     const next = c.people.filter((p) => ['waiting', 'no_answer_retry'].includes(p.status)).map((p) => fromSql(p.due_at)).sort((a, b) => a - b)[0];
     const status = next && next > new Date() ? `Next call ${whenText(next)} (${fromNow(next)})` : c.people.some((p) => p.status === 'calling') ? 'Calling now' : 'Waiting for answers';
     return `<div class="sn-hero running">
-      <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON[c.crew] || '❄'} ${esc(c.crew_name || 'Snow')} call running</div>
+      <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON(c.crew, 18)} ${esc(c.crew_name || 'Snow')} call running</div>
         <h2>Start ${esc(sayHm(c.start_time))} · ${esc(dayWord(ymdOf(start)))}</h2>
         <div class="sn-sub">At ${esc(c.place)}${c.note ? ` · ${esc(c.note)}` : ''}${c.need ? ` · need ${c.need}` : ''} · ${esc(status)}</div></div>
         <div class="sn-big"><b>${c.counts.coming || 0}${c.need ? `<small>/${c.need}</small>` : ''}</b><span>coming</span></div></div>
@@ -174,7 +173,7 @@
     const called = c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
     const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
     return `<div class="sn-hero ${c.status === 'cancelled' ? 'cancelled' : 'done'}">
-      <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON[c.crew] || '❄'} Last ${esc((c.crew_name || 'snow').toLowerCase())} call${c.status === 'cancelled' ? ' (cancelled)' : ''}</div>
+      <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON(c.crew, 18)} Last ${esc((c.crew_name || 'snow').toLowerCase())} call${c.status === 'cancelled' ? ' (cancelled)' : ''}</div>
         <h2>Start ${esc(sayHm(c.start_time))} · ${esc(dayWord(ymdOf(start)))}</h2>
         <div class="sn-sub">At ${esc(c.place)} · ${called.length} called · ${c.counts.coming || 0} said yes · ${c.counts.not_coming || 0} said no · ${missed} missed the call</div></div>
         <div class="sn-bigs"><div class="sn-big"><b>${c.counts.coming || 0}</b><span>said yes</span></div>
@@ -198,7 +197,7 @@
     const warn = start < Date.now() ? 'That time has already passed.' : start - Date.now() > 20 * 3600 * 1000 ? "That's more than 20 hours away: check the day." : '';
     const custom = !QUICK.includes(form.time);
     const crewStep = `<div class="sn-step"><span class="sn-n">1</span><div class="sn-body"><div class="sn-q">Which crew?</div>
-        <div class="sn-chips">${crews.map(([k, c]) => `<button type="button" class="sn-chip ${form.crew === k ? 'on' : ''}" data-crew="${k}">${CREW_ICON[k] || ''} ${esc(c.name)} <span class="muted small">${count(k)}</span></button>`).join('')}</div>
+        <div class="sn-chips">${crews.map(([k, c]) => `<button type="button" class="sn-chip ${form.crew === k ? 'on' : ''}" data-crew="${k}">${CREW_ICON(k, 18)} ${esc(c.name)} <span class="muted small">${count(k)}</span></button>`).join('')}</div>
         <div class="muted small">Each crew is called on its own. Usual start: ${crews.map(([, c]) => `${esc(c.name.toLowerCase())} ${esc(sayHm(c.start))}`).join(', ')}.</div></div></div>`;
     if (busy) {
       return `<div class="sn-card"><h2>❄ Start a call-out</h2>${crewStep}
@@ -219,7 +218,7 @@
       <div class="sn-step"><span class="sn-n">✎</span><div class="sn-body"><div class="sn-q">What the call says <span class="muted small">· leave it empty for the usual</span></div>
         <textarea class="sn-input sn-script" id="sn-script" rows="2" maxlength="300" placeholder="${esc((data.phrases || {}).intros?.[form.crew] || (data.phrases || {}).intro || '')}" aria-label="Your own opening for the call">${esc(form.script)}</textarea>
         <div class="sn-says" id="sn-says">${saysHtml()}</div>
-        <div class="muted small">The start time, the place and “Press 1 for yes, 2 for no” are always added, so the answers still work.</div></div></div>
+        <div class="muted small">The start time, the place and “Say yes or press 1, say no or press 2” are always added, so the answers still work.</div></div></div>
       <div class="sn-step"><span class="sn-n">4</span><div class="sn-body"><div class="sn-q">Who? <span class="muted small">${chosen.length} of ${ppl.length} ·
           <button type="button" class="link" data-pick="all">all</button> · <button type="button" class="link" data-pick="none">none</button></span></div>
         ${ppl.length ? `<div class="sn-who">${ppl.map((s) => { const on = form.pick.has(s.id);
@@ -250,7 +249,7 @@
     const notSent = all.filter((s) => !s.setup_texted_at).length;
     const groups = Object.entries(data.crews || { shovel: { name: 'Shovellers', start: '04:00' } }).map(([k, c]) => {
       const list = data.shovelers.filter((s) => (s.crew || 'shovel') === k);
-      return `<div class="sn-crew"><h4>${CREW_ICON[k] || ''} ${esc(c.name)} <span class="muted small">usually start ${esc(sayHm(c.start))} · ${list.filter((s) => s.active).length} people</span></h4>
+      return `<div class="sn-crew"><h4>${CREW_ICON(k, 18)} ${esc(c.name)} <span class="muted small">usually start ${esc(sayHm(c.start))} · ${list.filter((s) => s.active).length} people</span></h4>
         <ul class="sn-list">${list.map(row).join('') || '<li class="muted">Nobody yet.</li>'}</ul></div>`;
     }).join('');
     return `<details class="sn-card sn-people" ${data.shovelers.length && !editing ? '' : 'open'}><summary><h3>Crews and phones <span class="muted">(${all.length})</span></h3>
@@ -325,7 +324,7 @@
     const done = v.voice_id && v.usual && v.recorded >= v.usual;
     const library = v.voice_id ? `<div class="sn-library ${done ? 'ok' : ''}">
         <b>${done ? '✓ The usual lines are recorded' : `${v.recorded || 0} of ${v.usual || 0} usual lines recorded`}</b>
-        <span class="small">The greeting, "Press 1…", the thank-yous, start times 3:00 to 8:00 AM, and the place. Recorded once, kept forever and played on every call — no more ElevenLabs charges for them.${v.kept > v.recorded ? ` (${v.kept} lines kept in all.)` : ''}</span>
+        <span class="small">The greeting, "Say yes, or press 1…", the thank-yous, start times 3:00 to 8:00 AM, and the place. Recorded once, kept forever and played on every call — no more ElevenLabs charges for them.${v.kept > v.recorded ? ` (${v.kept} lines kept in all.)` : ''}</span>
         ${!done && v.configured ? `<button class="btn primary" data-snow="record" id="sn-record">Record the usual lines now</button><span class="muted small">Takes about a minute; uses about 600 characters of ElevenLabs credit, once.</span>` : ''}
         ${done && v.configured ? '<span class="muted small">You can now remove ELEVENLABS_API_KEY from the Secrets if you like. Only a new place or a one-off note would then be read by the standard voice.</span>' : ''}
       </div>` : '';

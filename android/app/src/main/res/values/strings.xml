@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appName">Adams Bros</string>
+    <string name="launchUrl">https://dispatch.joshtemp.site/</string>
+    <string name="assetStatements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://dispatch.joshtemp.site\"}}, {\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://dispatch.adamsbros.ca\"}}]</string>
+    <string-array name="additionalTrustedOrigins">
+        <item>https://dispatch.adamsbros.ca</item>
+    </string-array>
+    <color name="brand">#111111</color>
+</resources>

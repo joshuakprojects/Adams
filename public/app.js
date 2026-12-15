@@ -1973,12 +1973,17 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
   const btn = document.getElementById('install-app');
   if (!btn) return;
-  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || document.referrer.startsWith('android-app://');
+  const isAndroid = /android/i.test(navigator.userAgent);
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let deferred = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; btn.classList.remove('hidden'); });
   if (!standalone && window.matchMedia('(pointer: coarse)').matches) btn.classList.remove('hidden');
   btn.addEventListener('click', async () => {
+    if (isAndroid) { // the Android app file installs reliably; Chrome's own install can fail on some phones
+      if (confirm('Download the Adams Bros Android app?\n\nWhen it has downloaded, tap Open, then Install. If the phone asks, allow installs from Chrome.')) location.href = '/download/adams-bros.apk';
+      return;
+    }
     if (deferred) { deferred.prompt(); deferred = null; return; }
     alert(isIOS ? 'To install: in Safari, tap Share (the square with the arrow), then "Add to Home Screen", then Add.'
       : 'To install: in Chrome, tap the ⋮ menu at the top right, then "Install app" (or "Add to Home screen").');
