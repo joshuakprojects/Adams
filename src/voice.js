@@ -43,6 +43,7 @@ const PHRASES = {
   not_coming: 'Thank you. We will let the office know.',
   no_answer: 'We did not get an answer. We will try again soon.',
   cancelled: 'The Adams Bros snow call was cancelled. Thank you.',
+  not_needed: 'We already have enough people this morning. Thank you, you are not needed today.',
 };
 /** Start times recorded by "Record the usual lines": 3:00 to 8:00 AM, every 15 minutes. */
 const USUAL_TIMES = Array.from({ length: 21 }, (_, i) => { const t = 180 + i * 15; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; });

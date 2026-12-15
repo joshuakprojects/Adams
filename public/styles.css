@@ -1283,3 +1283,6 @@ body.snow-only .vid-btn { display: inline-block !important; }
 .sn-hist-n { font-size: 13px; color: #444; }
 .snow-shoveler label.small { display: inline-flex; gap: 6px; align-items: center; }
 @media (max-width: 640px) { .sn-hist-row { grid-template-columns: 1fr; gap: 2px; } }
+.sn-pick.standby { border-style: dashed; background: #fbfaf4; border-color: #d9cf9a; }
+.sn-col.nn { background: #f4f4f1; }
+.sn-big b small { font-size: .55em; opacity: .75; }
