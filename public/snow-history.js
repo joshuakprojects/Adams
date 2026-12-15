@@ -46,7 +46,10 @@
 
   function leaderboard(people, st, opts) {
     const all = people.filter((p) => p.answer_streak > 0).sort((a, b) => b.answer_streak - a.answer_streak || b.came_in - a.came_in || a.name.localeCompare(b.name));
-    if (!all.length) return '';
+    if (!all.length) {
+      return `<section class="sh-sec"><h4 class="sh-h">🏆 Leaderboard: calls answered in a row</h4>
+        <p class="sh-empty">Nobody has a run going yet. It fills in as people answer their calls.</p></section>`;
+    }
     const top = st.allTop ? all : all.slice(0, 5);
     const medal = ['🥇', '🥈', '🥉'];
     return `<section class="sh-sec"><h4 class="sh-h">🏆 Leaderboard: calls answered in a row</h4>
