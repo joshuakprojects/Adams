@@ -44,6 +44,7 @@ function permissions(user) {
     notes: Boolean(user.boss_notes), // posts "Notes from the boss" to reception
     snow: canSnow(user), // the Snow call tab
     snow_only: user.role === 'snow', // sees nothing but the Snow call tab
+    sign: can(user, 'office'), // Sign-offs: PDFs people read and sign
   };
 }
 

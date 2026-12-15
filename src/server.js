@@ -27,6 +27,8 @@ const { createDrive } = require('./gdrive');
 const { createSnow } = require('./snow');
 const { createVoice } = require('./voice');
 const { renderSitePage, requestFromForm, renderSiteNotFound } = require('./sitePage');
+const { createSignoffs } = require('./signoffs');
+const { renderSignPage, renderSignNotFound } = require('./signPage');
 
 /** Download a photo a driver texted in (MMS). Only Twilio's own media URLs are fetched. */
 async function fetchTwilioMedia(url) {
@@ -52,13 +54,14 @@ const h = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res, 
 
 function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = config.intakeKey, backups = null, distance = createDistance(db),
   qbo = createQuickBooks(db, dispatch), sunwire = createSunwire(), sendReply = (to, body) => sms.sendSms(to, body),
-  smsProvider = config.smsProvider, sites = null, alerts = null, summary = null, recurring = null, drive = null, snow = null }) {
+  smsProvider = config.smsProvider, sites = null, alerts = null, summary = null, recurring = null, drive = null, snow = null, signoffs = null }) {
   const intake = createIntake(db);
   alerts = alerts || createAlerts(db, { listen: false });
   recurring = recurring || createRecurring(db, dispatch);
   drive = drive || createDrive(db);
   const voice = snow?.voice || createVoice(db);
   snow = snow || createSnow(db, { voice });
+  signoffs = signoffs || createSignoffs(db);
   const routes = createRoutes(db, dispatch, distance);
   summary = summary || createSummary(db, { today: dispatch.today, nowHm: () => nowHmIn() });
   sites = sites || createSites(db, dispatch, { send: sendReply, today: dispatch.today });
@@ -71,7 +74,7 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // Driver links carry their key in the URL, so they never send a referrer. Office pages send only the
     // site's origin, which Google Maps needs to check its key is used on this site.
-    res.setHeader('Referrer-Policy', _req.path.startsWith('/j/') ? 'no-referrer' : 'strict-origin');
+    res.setHeader('Referrer-Policy', /^\/(j|sign)\//.test(_req.path) ? 'no-referrer' : 'strict-origin');
     res.setHeader('X-Frame-Options', 'DENY');
     next();
   });
@@ -111,6 +114,37 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     if (!p) return res.status(404).send(renderSiteNotFound());
     await sites.saveRequest(p.site.id, p.day, { request: requestFromForm(req.body || {}), via: 'link' });
     res.redirect(303, `/s/${encodeURIComponent(req.params.token)}?saved=1`);
+  }));
+
+  // ---------- sign-offs: the person's own link (from their email); the token is the key ----------
+  const pdfOut = (res, data, name, inline) => {
+    res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${String(name).replace(/[^\w .()-]+/g, '_').slice(0, 100)}"` });
+    res.send(data);
+  };
+  app.get('/sign/:token', h(async (req, res) => {
+    const x = await signoffs.opened(req.params.token);
+    res.set('Cache-Control', 'no-store');
+    if (!x) return res.status(404).send(renderSignNotFound());
+    res.send(renderSignPage(x, req.params.token));
+  }));
+  app.get('/sign/:token/file/:id', h(async (req, res) => {
+    const f = await signoffs.fileForToken(req.params.token, req.params.id);
+    if (!f) return res.status(404).send(renderSignNotFound());
+    pdfOut(res, f.data, f.name, true);
+  }));
+  app.post('/sign/:token', h(async (req, res) => {
+    try {
+      res.json(await signoffs.sign(req.params.token, req.body || {}, { ip: req.ip, userAgent: req.get('user-agent') || '' }));
+    } catch (err) {
+      if (err.status !== 400) throw err;
+      res.status(400).json({ error: err.message });
+    }
+  }));
+  app.get('/sign/:token/signed.pdf', h(async (req, res) => {
+    const x = await signoffs.forToken(req.params.token);
+    if (!x || !x.request.signed_at) return res.status(404).send(renderSignNotFound());
+    pdfOut(res, await signoffs.signedPdf(x.request.id), `${x.doc.title} - signed by ${x.request.signed_name}.pdf`, false);
   }));
 
   // ---------- driver job page (the link in the text; the token is the key) ----------
@@ -727,6 +761,47 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     if (config.smsEnabled) throw new ValidationError('Texting is live; reply from a real phone.');
     return dispatch.handleInbound(req.body.phone, req.body.body);
   }));
+  // ---------- sign-offs (office): PDFs to read and sign, who has signed, the signed copies ----------
+  const office = need('office');
+  const who = (req) => ({ name: req.user.name, email: req.user.email });
+  api.get('/sign', office, json(async (req) => ({ docs: await signoffs.list({ archived: req.query.archived === '1' }), contacts: await signoffs.listContacts(),
+    email_ready: signoffs.emailReady(), text_ready: signoffs.textReady() })));
+  api.post('/sign', office, json((req) => signoffs.create(req.body || {}, who(req))));
+  api.post('/sign/people/:rid/send', office, json(async (req) => {
+    const out = await signoffs.sendLink(req.params.rid, who(req));
+    const r = await db.get('SELECT doc_id FROM sign_requests WHERE id = ?', Number(req.params.rid));
+    return { ...out, doc: await signoffs.get(r.doc_id) };
+  }));
+  api.post('/sign/people/:rid/mark-sent', office, json((req) => signoffs.markSent(req.params.rid)));
+  api.post('/sign/people/:rid/cancel', office, json((req) => signoffs.cancel(req.params.rid)));
+  api.get('/sign/people/:rid/signed.pdf', office, h(async (req, res) => {
+    const r = await db.get('SELECT r.signed_name, d.title FROM sign_requests r JOIN sign_docs d ON d.id = r.doc_id WHERE r.id = ?', Number(req.params.rid));
+    const pdf = await signoffs.signedPdf(req.params.rid);
+    pdfOut(res, pdf, `${r.title} - ${r.signed_name}.pdf`, req.query.dl !== '1');
+  }));
+  api.get('/sign/:id', office, json((req) => signoffs.get(req.params.id)));
+  api.post('/sign/:id', office, json((req) => signoffs.update(req.params.id, req.body || {})));
+  api.post('/sign/:id/archive', office, json((req) => signoffs.archive(req.params.id, req.body?.archived !== false)));
+  api.post('/sign/:id/files', office, express.raw({ type: () => true, limit: '16mb' }), json(async (req) => {
+    await signoffs.addFile(req.params.id, String(req.query.name || 'document.pdf'), req.body);
+    return signoffs.get(req.params.id);
+  }));
+  api.post('/sign/:id/files/:fid/remove', office, json(async (req) => { await signoffs.removeFile(req.params.id, req.params.fid); return signoffs.get(req.params.id); }));
+  api.post('/sign/:id/people', office, json((req) => signoffs.addPeople(req.params.id, req.body?.people || [], { send: req.body?.send !== false, from: who(req) })));
+  api.get('/sign/:id/signatures.pdf', office, h(async (req, res) => {
+    const d = await signoffs.get(req.params.id);
+    pdfOut(res, await signoffs.summaryPdf(req.params.id), `${d.title} - signatures.pdf`, req.query.dl !== '1');
+  }));
+  api.get('/sign/:id/csv', office, h(async (req, res) => {
+    const d = await signoffs.get(req.params.id);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${d.title.replace(/[^\w .()-]+/g, '_')} - sign-off.csv"` });
+    res.send(await signoffs.csv(req.params.id));
+  }));
+  api.get('/sign-contacts', office, json(() => signoffs.listContacts()));
+  api.post('/sign-contacts', office, json((req) => signoffs.saveContact(req.body || {})));
+  api.post('/sign-contacts/import', office, json((req) => signoffs.importContacts(String(req.body?.text || ''))));
+  api.post('/sign-contacts/:id/remove', office, json((req) => signoffs.removeContact(req.params.id)));
+
   app.use('/api', api);
 
   // The overnight snow login goes straight to the Snow Call app.
