@@ -596,11 +596,12 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   // ---------- snow call-outs ----------
   // The places recorded with the usual lines: "the yard" and the last place used.
   const usualPlaces = async () => [...new Set(['the yard', (await db.get('SELECT value FROM settings WHERE key = ?', 'snow_place'))?.value || ''])];
-  api.get('/snow', needSnow, json(async () => ({ current: await snow.current(), last: await snow.last(), shovelers: await snow.listShovelers({ all: true }),
+  api.get('/snow', needSnow, json(async () => ({ running: await snow.running(), lasts: await snow.lastByCrew(), crews: require('./snow').CREWS,
+    current: await snow.current(), last: await snow.last(), shovelers: await snow.listShovelers({ all: true }),
     recent: await snow.recent(5), notify: JSON.parse((await db.get('SELECT value FROM settings WHERE key = ?', 'snow_notify'))?.value || '[]'),
     place: (await db.get('SELECT value FROM settings WHERE key = ?', 'snow_place'))?.value || '',
     number: sms.prettyPhone(snow.voiceFrom()),
-    phrases: { intro: require('./voice').PHRASES.intro, press: require('./voice').PHRASES.press },
+    phrases: { intro: require('./voice').PHRASES.intro, intros: require('./voice').PHRASES.intros, press: require('./voice').PHRASES.press },
     voice: { configured: voice.configured, ...(await voice.chosen()), ...(await voice.library(await usualPlaces())) } })));
   api.post('/snow/setup-text', needSnow, json((req) => snow.sendSetupText(Array.isArray(req.body?.ids) ? req.body.ids : null)));
   // The ElevenLabs voice: the account's voices, the one picked, and a sample of the real call in a voice.
@@ -624,7 +625,14 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   }));
   api.post('/snow/:id/cancel', needSnow, json((req) => snow.cancel(req.params.id)));
   api.post('/snow/:id/clear', needSnow, json((req) => snow.clear(req.params.id)));
-  api.post('/snow/people/:id', needSnow, json((req) => snow.act(req.params.id, String(req.body?.action || ''))));
+  api.post('/snow/people/:id', needSnow, json((req) => snow.act(req.params.id, String(req.body?.action || ''), req.user.name || req.user.email)));
+  // History: who picked up, who missed the call, who came in. ?from=&to= (YYYY-MM-DD), optional &crew=.
+  const snowRange = (req) => ({ from: String(req.query.from || ''), to: String(req.query.to || ''), crew: req.query.crew ? String(req.query.crew) : null });
+  api.get('/snow/history', needSnow, json((req) => snow.history(snowRange(req))));
+  api.get('/snow/history.csv', needSnow, h(async (req, res) => {
+    const r = snowRange(req);
+    res.set('Content-Disposition', `attachment; filename="snow-calls-${r.from}-to-${r.to}.csv"`).type('text/csv').send(await snow.historyCsv(r));
+  }));
   api.post('/snow/shovelers', needSnow, json((req) => snow.saveShoveler(req.body || {})));
 
   // ---------- route planning (Board → Plan route) ----------

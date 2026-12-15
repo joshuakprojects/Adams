@@ -229,3 +229,59 @@ test("snow call: the dispatcher's own opening replaces the usual one; time, plac
   assert.match(twiml, /Big storm last night, we need everyone\. Start at 5:30 AM\. Report to the plaza\. Press 1 for yes\. Press 2 for no\./);
   assert.doesNotMatch(twiml, /Wakey/);
 });
+
+test('crews: plowers and shovellers are called separately, each its own call-out; a set call time; plow wording', async (t) => {
+  const { snow, calls, texts, at } = await setup(t);
+  await snow.saveShoveler({ name: 'Pat Plow', phone: '705-555-0401', call_ahead_min: 60, crew: 'plow' });
+  await snow.saveShoveler({ name: 'Al Pickup', phone: '705-555-0402', call_ahead_min: 60, crew: 'plow', call_at: '03:30', note: 'Pick-up truck run' });
+  await assert.rejects(() => snow.saveShoveler({ name: 'X', phone: '705-555-0403', call_ahead_min: 30, call_at: '3:30am' }), /03:30/);
+  assert.deepEqual((await snow.listShovelers({ crew: 'plow' })).map((s) => s.name).sort(), ['Al Pickup', 'Pat Plow']);
+  assert.deepEqual((await snow.listShovelers({ crew: 'shovel' })).map((s) => s.name), ['Bob Smith', 'Sue Lee'], 'the shovellers are separate');
+
+  at('2026-12-03T06:30:00Z'); // 1:30 AM
+  const plow = await snow.start({ crew: 'plow', day: '2026-12-03', time: '03:00', place: 'the yard' });
+  assert.equal(plow.crew_name, 'Plowers');
+  const due = Object.fromEntries(plow.people.map((p) => [p.name, p.due_at]));
+  assert.equal(due['Pat Plow'], '2026-12-03 07:00:00', '2 AM: an hour before 3');
+  assert.equal(due['Al Pickup'], '2026-12-03 08:30:00', 'his set time, 3:30 AM');
+  await assert.rejects(() => snow.start({ crew: 'plow', day: '2026-12-03', time: '03:00' }), /plowers call is already running/);
+  const shovel = await snow.start({ crew: 'shovel', day: '2026-12-03', time: '04:00', place: 'the yard' });
+  assert.deepEqual(shovel.people.map((p) => p.name).sort(), ['Bob Smith', 'Sue Lee'], 'only shovellers, at the same time as the plowers');
+  assert.equal((await snow.running()).length, 2);
+
+  at('2026-12-03T07:00:00Z'); // 2 AM: Pat is due
+  await snow.tick();
+  assert.equal(calls.length, 1);
+  assert.match(texts[0].body, /^ADAMS BROS PLOW CALL: start 3 AM/);
+  assert.match(await snow.voiceTwiml(calls[0].url.split('/').pop()), /Are you available to plow this morning\?/);
+});
+
+test('who came in: marked from the screen after the call; history and the spreadsheet show answers and who came', async (t) => {
+  const { snow, at } = await setup(t, { live: false });
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', mode: 'now' }, 'Night Guy');
+  const bob = c.people.find((p) => p.name === 'Bob Smith');
+  const sue = c.people.find((p) => p.name === 'Sue Lee');
+  await snow.act(bob.id, 'coming');
+  for (let m = 40; m <= 160; m += 10) { at(new Date(Date.parse('2026-12-03T07:00:00Z') + m * 60e3).toISOString()); await snow.tick(); } // Sue never answers
+  let done = await snow.get(c.id);
+  assert.equal(done.status, 'done');
+  assert.equal(done.people.find((p) => p.name === 'Sue Lee').status, 'no_answer');
+
+  await snow.act(bob.id, 'no_show', 'Night Guy'); // said yes, didn't come
+  await snow.act(sue.id, 'came_in', 'Night Guy'); // missed the call but showed up anyway
+  done = await snow.get(c.id);
+  assert.deepEqual([done.counts.came_in, done.counts.no_show], [1, 1]);
+  assert.equal(done.people.find((p) => p.name === 'Sue Lee').came_in_by, 'Night Guy');
+  assert.equal((await snow.lastByCrew()).length, 1, 'the morning check shows it');
+
+  const h = await snow.history({ from: '2026-12-01', to: '2026-12-31' });
+  assert.equal(h.calls.length, 1);
+  const by = Object.fromEntries(h.people.map((p) => [p.name, p]));
+  assert.deepEqual([by['Bob Smith'].said_yes, by['Bob Smith'].no_show, by['Bob Smith'].yes_no_show], [1, 1, 1]);
+  assert.deepEqual([by['Sue Lee'].missed, by['Sue Lee'].came_in], [1, 1]);
+  const csv = await snow.historyCsv({ from: '2026-12-01', to: '2026-12-31' });
+  assert.match(csv, /^Date,Crew,Start,Name/);
+  assert.match(csv, /2026-12-03,Shovellers,4 AM,Bob Smith,\+17055550301,Yes,office,\d,No,Night Guy/);
+  assert.match(csv, /Sue Lee,\+17055550302,No answer,,3,Yes,Night Guy/);
+  await assert.rejects(() => snow.history({ from: 'x', to: '2026-12-31' }), /dates/);
+});

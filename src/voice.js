@@ -27,6 +27,13 @@ function sayTime(hm) {
 const PHRASES = {
   // The usual opening. The dispatcher can type their own for one call-out (script), read in its place.
   intro: 'Wakey wakey, eggs and bakey! Are you available to shovel this morning?',
+  // The usual opening for each crew (see CREWS in src/snow.js).
+  intros: {
+    shovel: 'Wakey wakey, eggs and bakey! Are you available to shovel this morning?',
+    plow: 'Wakey wakey, eggs and bakey! Are you available to plow this morning?',
+    backup: 'Wakey wakey, eggs and bakey! Are you available to plow this morning?',
+    sander: 'Wakey wakey, eggs and bakey! Are you available to sand this morning?',
+  },
   script: (text) => (/[.!?]$/.test(text) ? text : `${text}.`),
   start: (hm) => `Start at ${sayTime(hm)}.`,
   place: (place) => `Report to ${place}.`,
@@ -110,7 +117,7 @@ function createVoice(db, { key = process.env.ELEVENLABS_API_KEY || '', fetchImpl
   }
   /** The usual lines: greeting, prompts, thank-yous, the start times 3:00 to 8:00 AM, and the places given. */
   function usualLines(places = []) {
-    const fixed = Object.values(PHRASES).filter((p) => typeof p === 'string');
+    const fixed = [...new Set([...Object.values(PHRASES).filter((p) => typeof p === 'string'), ...Object.values(PHRASES.intros)])];
     return [...fixed, ...USUAL_TIMES.map(PHRASES.start), ...places.filter(Boolean).map(PHRASES.place)];
   }
   async function recordUsual(places = []) {

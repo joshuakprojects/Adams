@@ -1,6 +1,7 @@
-/* ❄ Snow call: phone every shoveler at their own call-ahead time and see who's coming. Uses app.js (window.APP).
-   Three views: start a call-out (pick the time, who, where), the live board (Coming / Waiting / Can't), and the last
-   results (they stay until the next call-out). Shovelers, the setup text and the call voice are below. */
+/* ❄ Snow call: phone a crew (plowers, back-up plows, sanders or shovellers) at their own call-ahead times and see
+   who's coming. Uses app.js (window.APP). On the page: each running call-out's live board (Coming / Waiting / Can't),
+   each crew's last results with who actually came in (the morning check), starting a call-out, the crews and their
+   phones, the history (who picked up, missed the call, came in) and the call voice. */
 (function () {
   const A = window.APP;
   if (!A) return;
@@ -9,10 +10,13 @@
   let data = null;
   let timer = null;
   let editing = null; // shoveler id being edited, or 'new'
-  const form = { day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', pick: null, notify: '', confirm: false };
+  const form = { crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', pick: null, notify: '', confirm: false };
+  const hist = { open: false, range: 'season', from: '', to: '', data: null, openCall: null };
+  const CREW_ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄' };
+  const crewName = (k) => data.crews?.[k]?.name || 'Shovellers';
 
   const TZ = 'America/Toronto';
-  const QUICK = ['04:00', '04:30', '05:00', '05:30', '06:00'];
+  const QUICK = ['03:00', '03:30', '04:00', '04:30', '05:00', '05:30', '06:00'];
   const AHEAD = [15, 20, 30, 45, 60, 75, 90, 120];
   const sayHm = (hm) => { const [h, m] = String(hm).split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
   const ymdOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -33,14 +37,15 @@
     const h = Math.floor(min / 60);
     return `in ${h} h${min % 60 ? ` ${min % 60} min` : ''}`;
   }
-  const active = () => data.shovelers.filter((s) => s.active);
+  /** The people in the crew being called (ticked or not). */
+  const active = () => data.shovelers.filter((s) => s.active && (s.crew || 'shovel') === form.crew);
   const picked = () => (form.pick ? active().filter((s) => form.pick.has(s.id)) : active());
 
   async function mount(el) {
     root = el;
     await load();
     clearInterval(timer);
-    timer = setInterval(() => { if (A.state.tab === 'snow' && !document.hidden && data?.current) load().catch(() => {}); }, 8000);
+    timer = setInterval(() => { if (A.state.tab === 'snow' && !document.hidden && data?.running?.length) load().catch(() => {}); }, 8000);
   }
   // What the phone call will say, word for word: the opening (the dispatcher's own, or the usual one),
   // the start time and place, the note, then which key to press. Matches parts().main in src/snow.js.
@@ -49,23 +54,50 @@
     const p = data.phrases || { intro: '', press: 'Press 1 for yes. Press 2 for no.' };
     const script = form.script.replace(/\s+/g, ' ').trim();
     const note = form.note.trim();
-    return [script ? punct(script) : p.intro, `Start at ${sayHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`, ...(note ? [punct(note)] : []), p.press].join(' ');
+    return [script ? punct(script) : (p.intros?.[form.crew] || p.intro), `Start at ${sayHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`, ...(note ? [punct(note)] : []), p.press].join(' ');
   }
   const saysHtml = () => `<span class="muted">They'll hear:</span> “${esc(callWords())}”`;
   const refreshSays = () => { const el = root && root.querySelector('#sn-says'); if (el) el.innerHTML = saysHtml(); };
 
   async function load() {
     data = await api('/snow');
+    if (!form.crew) {
+      // Start on the first crew that has people (plowers first, as they come in earliest).
+      form.crew = Object.keys(data.crews || { shovel: 1 }).find((k) => data.shovelers.some((s) => s.active && s.crew === k)) || 'shovel';
+      form.time = data.crews?.[form.crew]?.start || '04:00';
+    }
+    // The crew picked is already running and nobody chose it: offer the next crew that has people.
+    const busyCrews = new Set((data.running || []).map((c) => c.crew));
+    if (busyCrews.has(form.crew) && !form.crewTouched) {
+      const free = Object.keys(data.crews || {}).find((k) => !busyCrews.has(k) && data.shovelers.some((s) => s.active && s.crew === k));
+      if (free) { form.crew = free; form.pick = null; form.time = data.crews[free].start; form.day = nextDay(form.time); }
+    }
     if (!form.day) { form.day = nextDay(form.time); form.place = data.place || 'the yard, 116 William St'; form.notify = (data.notify || []).map(prettyPhone).join(', '); }
+    if (hist.open && hist.data) await loadHistory();
     render();
+  }
+  /** When someone will be phoned for a start at `start`: their set call time, or their call-ahead time before it. */
+  function dueLocal(s, start) {
+    if (form.mode === 'now') return new Date();
+    let due;
+    if (s.call_at) {
+      due = at(form.day, s.call_at);
+      if (due - start > 12 * 3600e3) due = new Date(due - 24 * 3600e3);
+      if (start - due > 12 * 3600e3) due = new Date(due.getTime() + 24 * 3600e3);
+    } else due = new Date(start - s.call_ahead_min * 60000);
+    return new Date(Math.max(Date.now(), due));
   }
 
   // ---------- views ----------
   function render() {
     const keep = document.activeElement?.id;
+    const runningCrews = new Set((data.running || []).map((c) => c.crew));
     root.innerHTML = `<div class="snow-page">
-      ${data.current ? live(data.current) : `${data.last ? results(data.last) : ''}${starter()}`}
+      ${(data.running || []).map(live).join('')}
+      ${(data.lasts || []).filter((c) => !runningCrews.has(c.crew)).map(results).join('')}
+      ${starter()}
       ${people()}
+      ${historyBox()}
       ${A.state.can?.dispatch ? voiceBox() : ''}
     </div>`;
     if (keep) document.getElementById(keep)?.focus();
@@ -73,7 +105,17 @@
 
   function columns(c) {
     const by = (list) => c.people.filter((p) => list.includes(p.status));
-    const tile = (p, actions) => `<div class="sn-person"><div><b>${esc(p.name)}</b><span>${esc(p.detail)}</span></div>${actions ? `<div class="sn-acts">${actions}</div>` : ''}</div>`;
+    // Did they actually come in? Marked by the overnight person (or the office in the morning), whatever they answered.
+    const came = (p) => {
+      if (p.status === 'cancelled') return '';
+      // While the call is still running, only ask about people who said yes (or are already marked).
+      if (running && p.status !== 'coming' && p.came_in == null) return '';
+      const who = p.came_in_by ? ` <span class="muted">· ${esc(p.came_in_by)}</span>` : '';
+      if (p.came_in === 1 || p.came_in === true) return `<div class="sn-came yes">✅ Came in${who} <button class="link small" data-snow="unmark" data-id="${p.id}">undo</button></div>`;
+      if (p.came_in === 0 || p.came_in === false) return `<div class="sn-came no">🚫 Didn't come in${who} <button class="link small" data-snow="unmark" data-id="${p.id}">undo</button></div>`;
+      return `<div class="sn-came ask"><span>Came in?</span><button class="btn tiny" data-snow="came_in" data-id="${p.id}">✓ Came in</button><button class="btn tiny" data-snow="no_show" data-id="${p.id}">✗ Didn't</button></div>`;
+    };
+    const tile = (p, actions) => `<div class="sn-person"><div><b>${esc(p.name)}</b><span>${esc(p.detail)}</span></div>${actions ? `<div class="sn-acts">${actions}</div>` : ''}${came(p)}</div>`;
     const running = c.status === 'running';
     const btn = (p, act, label) => `<button class="btn tiny" data-snow="${act}" data-id="${p.id}">${label}</button>`;
     const coming = by(['coming']).map((p) => tile({ ...p, detail: p.via === 'office' ? 'marked by the office' : `answered by ${p.via}` },
@@ -100,7 +142,7 @@
     const next = c.people.filter((p) => ['waiting', 'no_answer_retry'].includes(p.status)).map((p) => fromSql(p.due_at)).sort((a, b) => a - b)[0];
     const status = next && next > new Date() ? `Next call ${whenText(next)} (${fromNow(next)})` : c.people.some((p) => p.status === 'calling') ? 'Calling now' : 'Waiting for answers';
     return `<div class="sn-hero running">
-      <div class="sn-hero-top"><div><div class="sn-kicker">❄ Snow call running</div>
+      <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON[c.crew] || '❄'} ${esc(c.crew_name || 'Snow')} call running</div>
         <h2>Start ${esc(sayHm(c.start_time))} · ${esc(dayWord(ymdOf(start)))}</h2>
         <div class="sn-sub">At ${esc(c.place)}${c.note ? ` · ${esc(c.note)}` : ''} · ${esc(status)}</div></div>
         <div class="sn-big"><b>${c.counts.coming || 0}</b><span>coming</span></div></div>
@@ -109,17 +151,23 @@
     </div>
     ${columns(c)}
     <div class="sn-foot"><span class="muted small">This page updates by itself.${c.notify.length ? ` When everyone has answered, the results are texted to ${esc(c.notify.map(prettyPhone).join(', '))}.` : ''}</span>
-      <button class="btn danger" data-snow="cancel">Cancel the call-out</button></div>`;
+      <button class="btn danger" data-snow="cancel" data-call="${c.id}">Cancel the ${esc((c.crew_name || 'snow').toLowerCase())} call-out</button></div>`;
   }
 
+  /** A crew's last call-out: who said yes, who missed it, and who actually came in (the morning check). */
   function results(c) {
     const start = fromSql(c.start_at);
-    const recent = Date.now() - start < 18 * 3600 * 1000;
+    const recent = Date.now() - start < 36 * 3600 * 1000;
+    const called = c.people.filter((p) => p.status !== 'cancelled');
+    const unmarked = called.filter((p) => p.came_in == null).length;
+    const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
     return `<div class="sn-hero ${c.status === 'cancelled' ? 'cancelled' : 'done'}">
-      <div class="sn-hero-top"><div><div class="sn-kicker">${c.status === 'cancelled' ? 'Last snow call (cancelled)' : 'Last snow call'}</div>
+      <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON[c.crew] || '❄'} Last ${esc((c.crew_name || 'snow').toLowerCase())} call${c.status === 'cancelled' ? ' (cancelled)' : ''}</div>
         <h2>Start ${esc(sayHm(c.start_time))} · ${esc(dayWord(ymdOf(start)))}</h2>
-        <div class="sn-sub">At ${esc(c.place)}</div></div>
-        <div class="sn-big"><b>${c.counts.coming || 0}</b><span>coming</span></div></div>
+        <div class="sn-sub">At ${esc(c.place)} · ${called.length} called · ${c.counts.coming || 0} said yes · ${c.counts.not_coming || 0} said no · ${missed} missed the call</div></div>
+        <div class="sn-bigs"><div class="sn-big"><b>${c.counts.coming || 0}</b><span>said yes</span></div>
+          <div class="sn-big"><b>${c.counts.came_in || 0}</b><span>came in</span></div></div></div>
+      ${unmarked ? `<div class="sn-mark-note">Mark who actually came in: <b>${unmarked}</b> not marked yet.</div>` : '<div class="sn-mark-note ok">✓ Everyone is marked.</div>'}
       <div class="sn-hero-foot"><button class="btn tiny outline" data-snow="clear" data-call="${c.id}">Clear the board</button></div>
     </div>
     ${recent ? columns(c) : ''}`;
@@ -129,65 +177,133 @@
     const ppl = active();
     const chosen = picked();
     const start = at(form.day, form.time);
-    const firstCall = form.mode === 'now' || !chosen.length ? new Date() : new Date(Math.max(Date.now(), start - Math.max(...chosen.map((s) => s.call_ahead_min)) * 60000));
+    const firstCall = !chosen.length ? new Date() : new Date(Math.min(...chosen.map((s) => dueLocal(s, start).getTime())));
+    const busy = (data.running || []).find((c) => c.crew === form.crew);
+    const crews = Object.entries(data.crews || {});
+    const count = (k) => data.shovelers.filter((s) => s.active && (s.crew || 'shovel') === k).length;
     const warn = start < Date.now() ? 'That time has already passed.' : start - Date.now() > 20 * 3600 * 1000 ? "That's more than 20 hours away: check the day." : '';
     const custom = !QUICK.includes(form.time);
+    const crewStep = `<div class="sn-step"><span class="sn-n">1</span><div class="sn-body"><div class="sn-q">Which crew?</div>
+        <div class="sn-chips">${crews.map(([k, c]) => `<button type="button" class="sn-chip ${form.crew === k ? 'on' : ''}" data-crew="${k}">${CREW_ICON[k] || ''} ${esc(c.name)} <span class="muted small">${count(k)}</span></button>`).join('')}</div>
+        <div class="muted small">Each crew is called on its own. Usual start: ${crews.map(([, c]) => `${esc(c.name.toLowerCase())} ${esc(sayHm(c.start))}`).join(', ')}.</div></div></div>`;
+    if (busy) {
+      return `<div class="sn-card"><h2>❄ Start a call-out</h2>${crewStep}
+        <p class="muted">The ${esc(busy.crew_name.toLowerCase())} call-out is running above. Pick another crew, or wait for it to finish.</p></div>`;
+    }
     return `<div class="sn-card">
-      <h2>❄ Start a snow call</h2>
-      <div class="sn-step"><span class="sn-n">1</span><div class="sn-body"><div class="sn-q">When do they start?</div>
+      <h2>❄ Start a call-out</h2>
+      ${crewStep}
+      <div class="sn-step"><span class="sn-n">2</span><div class="sn-body"><div class="sn-q">When do they start?</div>
         <div class="sn-chips">${QUICK.map((t) => `<button type="button" class="sn-chip ${form.time === t ? 'on' : ''}" data-time="${t}">${sayHm(t)}</button>`).join('')}
           <label class="sn-chip other ${custom ? 'on' : ''}">Other <input type="time" id="sn-time" value="${esc(form.time)}" aria-label="Other start time"></label></div>
         <div class="sn-chips small">${[todayYmd(), tomorrowYmd()].map((d) => `<button type="button" class="sn-chip ${form.day === d ? 'on' : ''}" data-day="${d}">${dayWord(d)}</button>`).join('')}
           <label class="sn-chip other ${form.day !== todayYmd() && form.day !== tomorrowYmd() ? 'on' : ''}">Other day <input type="date" id="sn-day" value="${esc(form.day)}" aria-label="Other day"></label></div>
       </div></div>
-      <div class="sn-step"><span class="sn-n">2</span><div class="sn-body"><div class="sn-q">Where?</div>
+      <div class="sn-step"><span class="sn-n">3</span><div class="sn-body"><div class="sn-q">Where?</div>
         <input class="sn-input" id="sn-place" value="${esc(form.place)}" maxlength="120" aria-label="Where to report">
         <input class="sn-input" id="sn-note" value="${esc(form.note)}" maxlength="160" placeholder="Anything else to say? (optional) e.g. Downtown route first" aria-label="Note"></div></div>
       <div class="sn-step"><span class="sn-n">✎</span><div class="sn-body"><div class="sn-q">What the call says <span class="muted small">· leave it empty for the usual</span></div>
-        <textarea class="sn-input sn-script" id="sn-script" rows="2" maxlength="300" placeholder="${esc((data.phrases || {}).intro || '')}" aria-label="Your own opening for the call">${esc(form.script)}</textarea>
+        <textarea class="sn-input sn-script" id="sn-script" rows="2" maxlength="300" placeholder="${esc((data.phrases || {}).intros?.[form.crew] || (data.phrases || {}).intro || '')}" aria-label="Your own opening for the call">${esc(form.script)}</textarea>
         <div class="sn-says" id="sn-says">${saysHtml()}</div>
         <div class="muted small">The start time, the place and “Press 1 for yes, 2 for no” are always added, so the answers still work.</div></div></div>
-      <div class="sn-step"><span class="sn-n">3</span><div class="sn-body"><div class="sn-q">Who? <span class="muted small">${chosen.length} of ${ppl.length} ·
+      <div class="sn-step"><span class="sn-n">4</span><div class="sn-body"><div class="sn-q">Who? <span class="muted small">${chosen.length} of ${ppl.length} ·
           <button type="button" class="link" data-pick="all">all</button> · <button type="button" class="link" data-pick="none">none</button></span></div>
         ${ppl.length ? `<div class="sn-who">${ppl.map((s) => { const on = !form.pick || form.pick.has(s.id);
-          const when = form.mode === 'now' ? 'right away' : whenText(new Date(Math.max(Date.now(), start - s.call_ahead_min * 60000)));
-          return `<label class="sn-pick ${on ? 'on' : ''}"><input type="checkbox" data-who="${s.id}" ${on ? 'checked' : ''}><b>${esc(s.name)}</b><span>${on ? `called ${esc(when)}` : 'not called'}</span></label>`; }).join('')}</div>`
-          : '<p class="muted">No shovelers yet. Add them below.</p>'}
+          const when = form.mode === 'now' ? 'right away' : whenText(dueLocal(s, start));
+          return `<label class="sn-pick ${on ? 'on' : ''}"><input type="checkbox" data-who="${s.id}" ${on ? 'checked' : ''}><b>${esc(s.name)}${s.note ? ` <span class="muted">· ${esc(s.note)}</span>` : ''}</b><span>${on ? `called ${esc(when)}` : 'not called'}</span></label>`; }).join('')}</div>`
+          : `<p class="muted">No ${esc(crewName(form.crew).toLowerCase())} yet. Add them below under Crews.</p>`}
         <label class="check sn-now"><input type="checkbox" id="sn-now" ${form.mode === 'now' ? 'checked' : ''}> Call everyone right now (not at their call-ahead times)</label></div></div>
       <details class="sn-more"><summary>Text me the results</summary>
         <input class="sn-input" id="sn-notify" value="${esc(form.notify)}" placeholder="Your cell, e.g. 705-555-0100" aria-label="Text the results to"></details>
       <div class="sn-go ${warn ? 'warn' : ''}"><div><b>Start ${esc(whenText(start))}</b> (${esc(fromNow(start))}) · First call ${form.mode === 'now' ? 'right away' : `${esc(whenText(firstCall))} (${esc(fromNow(firstCall))})`}
           ${warn ? `<div>⚠ ${esc(warn)}</div>` : ''}</div>
-        <button class="btn primary big" id="sn-start" ${chosen.length ? '' : 'disabled'}>${form.confirm ? `Tap again to phone ${chosen.length}` : 'Start snow call'}</button></div>
+        <button class="btn primary big" id="sn-start" ${chosen.length ? '' : 'disabled'}>${form.confirm ? `Tap again to phone ${chosen.length}` : `Call the ${esc(crewName(form.crew).toLowerCase())}`}</button></div>
     </div>`;
   }
 
   function people() {
     const row = (s) => editing === s.id ? `<li class="sn-edit">${shovelerForm(s)}</li>`
-      : `<li class="${s.active ? '' : 'inactive'}"><div><b>${esc(s.name)}</b> <span class="muted">${esc(prettyPhone(s.phone))} · called ${s.call_ahead_min} min ahead${s.active ? '' : ' · not called'}</span>
+      : `<li class="${s.active ? '' : 'inactive'}"><div><b>${esc(s.name)}</b>${s.note ? ` <span class="sn-tag">${esc(s.note)}</span>` : ''}
+          <span class="muted">${esc(prettyPhone(s.phone))} · ${s.call_at ? `called at ${esc(sayHm(s.call_at))}` : `called ${s.call_ahead_min} min ahead`}${s.active ? '' : ' · not called'}</span>
           <div class="small ${s.setup_replied_at ? 'muted' : 'sn-warn-text'}">${s.setup_replied_at ? '✓ Replied SNOW and got our contact' : s.setup_texted_at ? '… Setup text sent: waiting for them to reply SNOW' : '⚠ Not sent the setup text yet'}</div></div>
         <button class="btn tiny" data-snow-edit="${s.id}">Edit</button></li>`;
-    const notSent = data.shovelers.filter((s) => s.active && !s.setup_texted_at).length;
-    return `<details class="sn-card sn-people" ${data.shovelers.length && !editing ? '' : 'open'}><summary><h3>Shovelers <span class="muted">(${active().length})</span></h3>
+    const all = data.shovelers.filter((s) => s.active);
+    const notSent = all.filter((s) => !s.setup_texted_at).length;
+    const groups = Object.entries(data.crews || { shovel: { name: 'Shovellers', start: '04:00' } }).map(([k, c]) => {
+      const list = data.shovelers.filter((s) => (s.crew || 'shovel') === k);
+      return `<div class="sn-crew"><h4>${CREW_ICON[k] || ''} ${esc(c.name)} <span class="muted small">usually start ${esc(sayHm(c.start))} · ${list.filter((s) => s.active).length} people</span></h4>
+        <ul class="sn-list">${list.map(row).join('') || '<li class="muted">Nobody yet.</li>'}</ul></div>`;
+    }).join('');
+    return `<details class="sn-card sn-people" ${data.shovelers.length && !editing ? '' : 'open'}><summary><h3>Crews and phones <span class="muted">(${all.length})</span></h3>
         ${notSent ? `<span class="pill warn">${notSent} not set up</span>` : ''}</summary>
-      <div class="sn-setup"><p><b>So the call rings at 3 AM:</b> phones often silence or flag calls from numbers that aren't saved. <b>Send setup text</b> asks each shoveler to reply SNOW
+      <div class="sn-setup"><p><b>So the call rings at 3 AM:</b> phones often silence or flag calls from numbers that aren't saved. <b>Send setup text</b> asks each person to reply SNOW
         (replying tells their phone we're not spam). Then they're sent our number${data.number ? ` (${esc(data.number)})` : ''} to save as "Adams Bros Snow Call", and how to make it a Favourite so it rings through Do Not Disturb.</p>
         <p class="muted">Not seeing the text? It may be in their spam or "Unknown senders" folder: ask them to open it, mark it "Not spam" and reply SNOW.</p>
         <div><button class="btn" data-snow="setup" data-scope="new">${notSent ? `Send setup text to the ${notSent} not set up` : 'Everyone has the setup text'}</button>
           <button class="btn tiny" data-snow="setup" data-scope="all">Send to everyone again</button></div></div>
-      <ul class="sn-list">${data.shovelers.map(row).join('') || '<li class="muted">No shovelers yet.</li>'}</ul>
-      ${editing === 'new' ? shovelerForm(null) : '<button class="btn" data-snow-edit="new">+ Add shoveler</button>'}
+      ${groups}
+      ${editing === 'new' ? shovelerForm(null) : '<button class="btn" data-snow-edit="new">+ Add someone</button>'}
     </details>`;
   }
   function shovelerForm(s) {
-    const ahead = s?.call_ahead_min ?? 30;
+    const ahead = s?.call_ahead_min ?? 60;
     const opts = [...new Set([...AHEAD, ahead])].sort((a, b) => a - b);
+    const crew = s?.crew || form.crew || 'shovel';
     return `<form class="inline-form snow-shoveler" data-id="${s?.id || ''}">
       <input name="name" placeholder="Name" value="${esc(s?.name || '')}" required aria-label="Name">
       <input name="phone" placeholder="Cell, e.g. 705-555-0123" value="${esc(s ? prettyPhone(s.phone) : '')}" required aria-label="Cell number">
+      <select name="crew" aria-label="Crew">${Object.entries(data.crews || {}).map(([k, c]) => `<option value="${k}" ${k === crew ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       <select name="call_ahead_min" aria-label="Call-ahead">${opts.map((m) => `<option value="${m}" ${m === ahead ? 'selected' : ''}>call ${m} min ahead</option>`).join('')}</select>
+      <label class="small">or call at <input type="time" name="call_at" value="${esc(s?.call_at || '')}" aria-label="A set time to call them"></label>
+      <input name="note" placeholder="Note, e.g. Sidewalk blower" value="${esc(s?.note || '')}" maxlength="80" aria-label="Note">
       ${s ? `<label class="check"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Call them</label>` : ''}
       <button class="btn primary" type="submit">Save</button> <button class="btn" type="button" data-snow-edit="">Cancel</button></form>`;
+  }
+
+  // ---------- history: who picked up, who missed the call, who came in ----------
+  function histRange() {
+    const today = todayYmd();
+    if (hist.range === '30') { const d = localNow(); d.setDate(d.getDate() - 30); return { from: ymdOf(d), to: today }; }
+    if (hist.range === 'custom' && hist.from && hist.to) return { from: hist.from, to: hist.to };
+    const n = localNow(); // this winter: from October 1
+    const y = n.getMonth() >= 9 ? n.getFullYear() : n.getFullYear() - 1;
+    return { from: `${y}-10-01`, to: today };
+  }
+  async function loadHistory() {
+    const r = histRange();
+    hist.data = await api(`/snow/history?from=${r.from}&to=${r.to}`);
+  }
+  function historyBox() {
+    const h = hist.data;
+    const r = histRange();
+    const ANSWER = { coming: '✅ Yes', not_coming: '❌ No', no_answer: '📵 Missed', failed: '📵 Missed', cancelled: 'Not called', waiting: '⏳ Waiting', calling: '📞 Calling', no_answer_retry: '⏳ Calling again' };
+    const cameText = (p) => (p.came_in === 1 || p.came_in === true ? '✅ Came in' : p.came_in === 0 || p.came_in === false ? '🚫 No' : '<span class="muted">not marked</span>');
+    const body = !h ? '<p class="muted">Loading…</p>' : `
+      <div class="sn-hist-sum"><b>${h.calls.length}</b> call-out${h.calls.length === 1 ? '' : 's'} from ${esc(dayWord(h.from))} to ${esc(dayWord(h.to))}</div>
+      ${h.people.length ? `<div class="table-wrap"><table class="table compact sn-hist"><thead><tr><th>Name</th><th>Crew</th><th class="c">Called</th><th class="c">Said yes</th><th class="c">Said no</th><th class="c">Missed the call</th><th class="c">Came in</th><th class="c">Didn't come</th></tr></thead>
+        <tbody>${h.people.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.crew_name)}</td><td class="c">${p.called}</td><td class="c">${p.said_yes}</td><td class="c">${p.said_no}</td>
+          <td class="c ${p.missed ? 'warn' : ''}">${p.missed}</td><td class="c">${p.came_in}</td><td class="c ${p.no_show ? 'warn' : ''}">${p.no_show}${p.yes_no_show ? ` <span class="muted small">(${p.yes_no_show} after saying yes)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      <h4>Each call-out</h4>
+      <ul class="sn-hist-calls">${h.calls.map((c) => {
+        const open = hist.openCall === c.id;
+        const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
+        return `<li><button type="button" class="sn-hist-row" data-hist-call="${c.id}" aria-expanded="${open}">
+            <b>${esc(dayWord(c.day))}</b><span>${CREW_ICON[c.crew] || ''} ${esc(c.crew_name)} · start ${esc(sayHm(c.start_time))}${c.status === 'cancelled' ? ' · cancelled' : c.status === 'running' ? ' · running' : ''}</span>
+            <span class="sn-hist-n">${c.counts.coming || 0} yes · ${c.counts.not_coming || 0} no · ${missed} missed · <b>${c.counts.came_in || 0} came in</b></span></button>
+          ${open ? `<table class="table compact"><thead><tr><th>Name</th><th>Answer</th><th class="c">Calls</th><th>Came in</th><th></th></tr></thead><tbody>
+            ${c.people.map((p) => `<tr><td>${esc(p.name)}</td><td>${ANSWER[p.status] || esc(p.status)}${p.via && ['coming', 'not_coming'].includes(p.status) ? ` <span class="muted small">by ${esc(p.via)}</span>` : ''}</td>
+              <td class="c">${p.attempts}</td><td>${cameText(p)}${p.came_in_by ? ` <span class="muted small">· ${esc(p.came_in_by)}</span>` : ''}</td>
+              <td>${p.status === 'cancelled' ? '' : `<button class="btn tiny" data-snow="came_in" data-id="${p.id}">Came in</button><button class="btn tiny" data-snow="no_show" data-id="${p.id}">Didn't</button>`}</td></tr>`).join('')}
+            </tbody></table>` : ''}</li>`;
+      }).join('') || '<li class="muted">No call-outs in these dates.</li>'}</ul>`;
+    return `<details class="sn-card sn-history" id="sn-history" ${hist.open ? 'open' : ''}><summary><h3>History: who answered and who came in</h3></summary>
+      <div class="sn-chips small">
+        ${[['season', 'This winter'], ['30', 'Last 30 days'], ['custom', 'Pick dates']].map(([k, l]) => `<button type="button" class="sn-chip ${hist.range === k ? 'on' : ''}" data-hist-range="${k}">${l}</button>`).join('')}
+        ${hist.range === 'custom' ? `<label class="sn-chip other">From <input type="date" id="sn-hist-from" value="${esc(hist.from || r.from)}"></label><label class="sn-chip other">To <input type="date" id="sn-hist-to" value="${esc(hist.to || r.to)}"></label>` : ''}
+        <a class="btn tiny" href="/api/snow/history.csv?from=${r.from}&to=${r.to}" download>⬇ Spreadsheet</a>
+      </div>
+      ${body}
+    </details>`;
   }
 
   let voices = null;
@@ -224,6 +340,12 @@
     if (time) { form.time = time.dataset.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
     const day = t.closest('[data-day]');
     if (day) { form.day = day.dataset.day; form.dayTouched = true; return startUpdate(); }
+    const cr = t.closest('[data-crew]');
+    if (cr) { form.crew = cr.dataset.crew; form.crewTouched = true; form.pick = null; form.time = data.crews?.[form.crew]?.start || form.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
+    const hr = t.closest('[data-hist-range]');
+    if (hr) { hist.range = hr.dataset.histRange; hist.data = null; render(); await loadHistory().catch((err) => toast(err.message)); return render(); }
+    const hc = t.closest('[data-hist-call]');
+    if (hc) { const id = Number(hc.dataset.histCall); hist.openCall = hist.openCall === id ? null : id; return render(); }
     const pk = t.closest('[data-pick]');
     if (pk) { form.pick = pk.dataset.pick === 'all' ? null : new Set(); return startUpdate(); }
     const ed = t.closest('[data-snow-edit]');
@@ -245,9 +367,9 @@
       if (!form.confirm) { form.confirm = true; t.closest('#sn-start').textContent = `Tap again to phone ${picked().length}`; return; }
       form.confirm = false;
       try {
-        await api('/snow/start', { method: 'POST', body: { day: form.day, time: form.time, place: form.place, note: form.note, script: form.script,
+        await api('/snow/start', { method: 'POST', body: { crew: form.crew, day: form.day, time: form.time, place: form.place, note: form.note, script: form.script,
           mode: form.mode, notify: form.notify, shovelers: picked().map((s) => s.id) } });
-        toast('Snow call started');
+        toast(`${crewName(form.crew)} call started`);
         await load();
       } catch (err) { toast(err.message); render(); }
       return;
@@ -258,7 +380,7 @@
       const act = b.dataset.snow;
       if (act === 'cancel') {
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to cancel'; return; }
-        await api(`/snow/${data.current.id}/cancel`, { method: 'POST' });
+        await api(`/snow/${b.dataset.call}/cancel`, { method: 'POST' });
         toast("Call-out cancelled. Anyone not yet called won't be.");
       } else if (act === 'setup') {
         const ids = b.dataset.scope === 'all' ? active().map((s) => s.id) : active().filter((s) => !s.setup_texted_at).map((s) => s.id);
@@ -294,6 +416,11 @@
     if (t.id === 'sn-now') { form.mode = t.checked ? 'now' : 'ahead'; return startUpdate(); }
     if (t.id === 'sn-time' && t.value) { form.time = t.value; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
     if (t.id === 'sn-day' && t.value) { form.day = t.value; form.dayTouched = true; return startUpdate(); }
+    if ((t.id === 'sn-hist-from' || t.id === 'sn-hist-to') && t.value) {
+      hist[t.id === 'sn-hist-from' ? 'from' : 'to'] = t.value;
+      try { await loadHistory(); render(); } catch (err) { toast(err.message); }
+      return;
+    }
     if (t.name === 'sn-voice') {
       try { data.voice = { ...data.voice, ...(await api('/snow/voice', { method: 'POST', body: { voice_id: t.value, name: t.dataset.name } })) }; toast(`Voice: ${t.dataset.name}`); render(); }
       catch (err) { toast(err.message); }
@@ -313,12 +440,19 @@
     const f = e.target.elements;
     try {
       await api('/snow/shovelers', { method: 'POST', body: { id: e.target.dataset.id || null, name: f.name.value, phone: f.phone.value,
-        call_ahead_min: f.call_ahead_min.value, active: f.active ? f.active.checked : true } });
+        call_ahead_min: f.call_ahead_min.value, crew: f.crew.value, call_at: f.call_at.value, note: f.note.value, active: f.active ? f.active.checked : true } });
       editing = null;
       toast('Saved');
       await load();
     } catch (err) { toast(err.message); }
   });
+
+  // Opening the history loads it (and keeps it open when the page refreshes itself).
+  document.addEventListener('toggle', async (e) => {
+    if (e.target.id !== 'sn-history') return;
+    hist.open = e.target.open;
+    if (hist.open && !hist.data) { try { await loadHistory(); render(); } catch (err) { toast(err.message); } }
+  }, true);
 
   window.SNOW_UI = { mount };
 })();

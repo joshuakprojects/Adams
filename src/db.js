@@ -452,11 +452,21 @@ const ADDED_COLUMNS = {
     voice: "TEXT NOT NULL DEFAULT ''",
     cleared_at: 'TEXT', // taken off the Snow call screen ("Clear the board")
     script: "TEXT NOT NULL DEFAULT ''", // the dispatcher's own opening for this call-out ('' = the usual one)
+    crew: "TEXT NOT NULL DEFAULT 'shovel'", // which crew was called: plow | backup | sander | shovel
+  },
+  // Who actually came in (marked by the overnight person or the office): 1 came in, 0 didn't, NULL not marked yet.
+  snow_call_people: {
+    came_in: 'INTEGER',
+    came_in_by: "TEXT NOT NULL DEFAULT ''",
+    came_in_at: 'TEXT',
   },
   // When the shoveler was texted how to save the snow call number.
   shovelers: {
     setup_texted_at: 'TEXT',
     setup_replied_at: 'TEXT', // replied SNOW to the setup text (and was sent the contact)
+    crew: "TEXT NOT NULL DEFAULT 'shovel'", // plow | backup | sander | shovel
+    note: "TEXT NOT NULL DEFAULT ''", // e.g. "Sidewalk blower", "Pick-up truck run"
+    call_at: "TEXT NOT NULL DEFAULT ''", // a set time to call them (HH:MM) instead of their call-ahead time
   },
   // Invoices made from a work order (Send invoice): QuickBooks's id and number.
   qbo_sync: {
