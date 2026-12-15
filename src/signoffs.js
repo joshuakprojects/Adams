@@ -19,23 +19,43 @@ const toBuf = (v) => (v == null ? null : Buffer.isBuffer(v) ? v : Buffer.from(v)
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 /** Send one email through Resend. Returns { ok, error }. */
-async function sendEmailResend({ to, subject, text, html, replyTo }, { key = config.email.resendKey, from = config.email.from, fetchImpl = fetch } = {}) {
+async function sendEmailResend({ to, subject, text, html, replyTo }, { key = config.email.resendKey, from = config.email.from, fetchImpl = fetch, pause = 1100 } = {}) {
   if (!key || !from) return { ok: false, error: 'Email is not set up (RESEND_API_KEY and EMAIL_FROM)' };
-  try {
-    const res = await fetchImpl('https://api.resend.com/emails', {
-      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
-    });
-    if (res.ok) return { ok: true };
-    const j = await res.json().catch(() => ({}));
-    return { ok: false, error: j.message || `Email failed (${res.status})` };
-  } catch (err) { return { ok: false, error: `Email failed: ${err.message}` }; }
+  // Resend allows a few emails a second: if it says "too many", wait and try again (up to 3 times).
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetchImpl('https://api.resend.com/emails', {
+        method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      });
+      if (res.ok) return { ok: true };
+      if (res.status === 429 && attempt < 3) { await new Promise((r) => setTimeout(r, pause * (attempt + 1))); continue; }
+      const j = await res.json().catch(() => ({}));
+      return { ok: false, error: j.message || `Email failed (${res.status})` };
+    } catch (err) { return { ok: false, error: `Email failed: ${err.message}` }; }
+  }
 }
 
 function createSignoffs(db, { sendEmail = sendEmailResend, sendText = sms.sendSms, publicUrl = config.publicUrl, now = () => new Date(),
-  emailReady = () => Boolean(config.email.resendKey && config.email.from), textReady = () => config.smsEnabled } = {}) {
+  emailReady = () => Boolean(config.email.resendKey && config.email.from), textReady = () => config.smsEnabled, background = true, gapMs = 550 } = {}) {
   const sqlNow = () => now().toISOString().replace('T', ' ').slice(0, 19);
   const link = (token) => `${publicUrl}/sign/${token}`;
+
+  // Sending to everyone at once: one email at a time, about two a second (Resend's limit), in the background,
+  // so the office screen comes straight back and shows "Sending…" until each one is out.
+  const queued = new Set(); let queue = Promise.resolve();
+  function sendAll(ids, from) {
+    ids.forEach((id) => queued.add(Number(id)));
+    const job = queue.then(async () => {
+      for (const id of ids) {
+        try { await sendLink(id, from); } catch (err) { console.error(`Sign-off link ${id} not sent:`, err.message); }
+        queued.delete(Number(id));
+        if (gapMs) await new Promise((r) => setTimeout(r, gapMs));
+      }
+    });
+    queue = job.catch(() => {});
+    return job;
+  }
 
   // ---------- the office ----------
   async function create({ title, message }, user = {}) {
@@ -64,8 +84,8 @@ function createSignoffs(db, { sendEmail = sendEmailResend, sendText = sms.sendSm
     if (!data || !data.length) throw new SignError('The file was empty');
     if (data.length > MAX_PDF) throw new SignError('That PDF is too big (15 MB at most)');
     if (data.subarray(0, 1024).indexOf('%PDF-') < 0) throw new SignError('Only PDF files can be sent for signing');
-    if (await db.get('SELECT id FROM sign_requests WHERE doc_id = ? AND sent_at IS NOT NULL', d.id)) {
-      throw new SignError('It has already been sent, so its PDFs stay the same. Make a new sign-off to change them.');
+    if (await db.get('SELECT id FROM sign_requests WHERE doc_id = ?', d.id)) {
+      throw new SignError('People have it already, so its PDFs stay the same (everyone signs the same thing). Make a new sign-off to change them.');
     }
     let pages = 0;
     try { const { PDFDocument } = require('pdf-lib'); pages = (await PDFDocument.load(data, { ignoreEncryption: true })).getPageCount(); }
@@ -78,14 +98,14 @@ function createSignoffs(db, { sendEmail = sendEmailResend, sendText = sms.sendSm
   }
   async function removeFile(docId, fileId) {
     const d = await docRow(docId);
-    if (await db.get('SELECT id FROM sign_requests WHERE doc_id = ? AND sent_at IS NOT NULL', d.id)) throw new SignError('It has already been sent, so its PDFs stay the same');
+    if (await db.get('SELECT id FROM sign_requests WHERE doc_id = ?', d.id)) throw new SignError('People have it already, so its PDFs stay the same');
     await db.run('DELETE FROM sign_files WHERE id = ? AND doc_id = ?', Number(fileId), d.id);
     return get(d.id);
   }
   const fileList = (docId) => db.all('SELECT id, name, size, pages, sha256 FROM sign_files WHERE doc_id = ? ORDER BY id', docId);
   function personOut(r) {
     const { signature, token, ...p } = r;
-    const status = r.cancelled_at ? 'cancelled' : r.signed_at ? 'signed' : r.opened_at ? 'opened' : r.sent_at ? 'sent' : r.send_error ? 'failed' : 'not_sent';
+    const status = r.cancelled_at ? 'cancelled' : r.signed_at ? 'signed' : r.opened_at ? 'opened' : r.sent_at ? 'sent' : queued.has(Number(r.id)) ? 'sending' : r.send_error ? 'failed' : 'not_sent';
     return { ...p, viewed: parseJson(r.viewed, {}), status, has_signature: Boolean(signature), link: link(token) };
   }
   async function get(id) {
@@ -135,7 +155,7 @@ function createSignoffs(db, { sendEmail = sendEmailResend, sendText = sms.sendSm
       const ins = await db.run('INSERT INTO sign_requests (doc_id, name, email, phone, token) VALUES (?, ?, ?, ?, ?)', d.id, r.name, r.email, r.phone, token);
       ids.push(ins.lastInsertRowid);
     }
-    if (send) for (const id of ids) await sendLink(id, from);
+    if (send) { const job = sendAll(ids, from); if (!background) await job; }
     return get(d.id);
   }
   async function requestRow(id) {
@@ -168,6 +188,20 @@ function createSignoffs(db, { sendEmail = sendEmailResend, sendText = sms.sendSm
     if (via.length) await db.run('UPDATE sign_requests SET sent_at = ?, sent_via = ?, send_error = ? WHERE id = ?', sqlNow(), via.join(' + '), errs.join('; '), r.id);
     else await db.run('UPDATE sign_requests SET send_error = ? WHERE id = ?', errs.join('; ') || 'Not sent', r.id);
     return { ok: via.length > 0, via, error: errs.join('; '), link: url };
+  }
+  /** Send the link again to everyone who has it but hasn't signed. */
+  async function remind(docId, from = {}) {
+    const d = await docRow(docId);
+    const ids = (await db.all('SELECT id FROM sign_requests WHERE doc_id = ? AND signed_at IS NULL AND cancelled_at IS NULL ORDER BY id', d.id)).map((r) => r.id);
+    if (!ids.length) throw new SignError('Everyone has signed');
+    const job = sendAll(ids, from); if (!background) await job;
+    return { count: ids.length, doc: await get(d.id) };
+  }
+  /** One of the PDFs, for the office to look at. */
+  async function fileData(docId, fileId) {
+    const f = await db.get('SELECT * FROM sign_files WHERE id = ? AND doc_id = ?', Number(fileId), Number(docId));
+    if (!f) throw new SignError('That PDF was not found');
+    return { ...f, data: toBuf(f.data) };
   }
   /** "I sent it myself" (copied the link into an email or text). */
   async function markSent(requestId) {
@@ -330,7 +364,7 @@ function createSignoffs(db, { sendEmail = sendEmailResend, sendText = sms.sendSm
   }
 
   return { listContacts, saveContact, removeContact, importContacts, create, update, get, list, archive, addFile, removeFile, addPeople, sendLink, markSent, cancel,
-    forToken, opened, fileForToken, sign, signedPdf, summaryPdf, csv, link, emailReady, textReady };
+    forToken, opened, fileForToken, sign, signedPdf, summaryPdf, csv, link, remind, fileData, emailReady, textReady, sending: () => queued.size, drain: () => queue };
 }
 
 /** CSV (quoted cells allowed), tab-separated (pasted from Excel) or plain lines. */

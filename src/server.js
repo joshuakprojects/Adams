@@ -786,6 +786,8 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     await signoffs.addFile(req.params.id, String(req.query.name || 'document.pdf'), req.body);
     return signoffs.get(req.params.id);
   }));
+  api.get('/sign/:id/files/:fid', office, h(async (req, res) => { const f = await signoffs.fileData(req.params.id, req.params.fid); pdfOut(res, f.data, f.name, true); }));
+  api.post('/sign/:id/remind', office, json((req) => signoffs.remind(req.params.id, who(req))));
   api.post('/sign/:id/files/:fid/remove', office, json(async (req) => { await signoffs.removeFile(req.params.id, req.params.fid); return signoffs.get(req.params.id); }));
   api.post('/sign/:id/people', office, json((req) => signoffs.addPeople(req.params.id, req.body?.people || [], { send: req.body?.send !== false, from: who(req) })));
   api.get('/sign/:id/signatures.pdf', office, h(async (req, res) => {
