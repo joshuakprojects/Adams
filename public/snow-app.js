@@ -293,7 +293,7 @@
       return `<div class="card"><div class="lbl">Morning report</div><div class="small">${report.to.length ? `At <b>${esc(shortHm(report.time))}</b>, ${esc(toNames)} is texted who came in (${report.crews.map((k) => esc(crewName(k).toLowerCase())).join(', ')}).` : 'Not set up.'}</div></div>`;
     }
     return `<form class="card" id="rp"><div class="lbl">Morning report: who came in</div>
-      <div class="small mut">Texted once a day after a call-out: who came in, who said yes but isn't marked, who didn't come, who missed the call.</div>
+      <div class="small mut">Texted once a day after a call-out: who came in, who said yes but didn't show, who said no, and who didn't answer.</div>
       <label class="field">Send it at<input type="time" name="time" value="${esc(report.time)}"></label>
       <label class="field">To (cell numbers, comma between)<input name="to" inputmode="tel" value="${esc(report.to.map(pretty).join(', '))}" placeholder="e.g. 705-773-2552"></label>
       <div class="field">For these crews<div class="seg wrap">${crews.map(([k, c]) => `<label class="chip ${report.crews.includes(k) ? 'on' : ''}"><input type="checkbox" name="crews" value="${k}" ${report.crews.includes(k) ? 'checked' : ''} hidden> ${esc(c.name)}</label>`).join('')}</div></div>

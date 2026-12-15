@@ -301,7 +301,7 @@
     if (!report) { api('/snow/report').then((r) => { report = r; render(); }).catch(() => {}); return ''; }
     return `<details class="sn-card"><summary><h3>Morning report: ${report.to.length ? `texted at ${esc(sayHm(report.time))} to ${esc(report.to.map(prettyPhone).join(', '))}` : 'not set up'}</h3></summary>
       <form class="inline-form sn-report">
-        <p class="small muted" style="width:100%;margin:0">Once a day after a call-out: who came in, who said yes but isn't marked, who didn't come, and who missed the call.</p>
+        <p class="small muted" style="width:100%;margin:0">Once a day after a call-out: who came in, who said yes but didn't show, who said no, and who didn't answer.</p>
         <label>Send at <input type="time" name="time" value="${esc(report.time)}"></label>
         <label>To <input name="to" value="${esc(report.to.map(prettyPhone).join(', '))}" placeholder="Cell numbers, comma between"></label>
         ${Object.entries(data.crews || {}).map(([k, c]) => `<label class="check"><input type="checkbox" name="crews" value="${k}" ${report.crews.includes(k) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}

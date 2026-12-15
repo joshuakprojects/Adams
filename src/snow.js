@@ -585,11 +585,20 @@ function createSnow(db, {
     }
     return `ADAMS BROS snow call, ${date}\n${parts.join('\n\n')}`;
   }
-  /** Send the report for a day now (the "Send it now" button). */
-  async function sendReport(day = localNow().day) {
+  /**
+   * Send the report now (the "Send it now" button): for the day given, or else this morning's call-outs, or, the evening
+   * before, tomorrow morning's.
+   */
+  async function sendReport(day = null) {
     const s = await reportSettings();
     if (!s.to.length) throw new SnowError('Add a cell number to send it to');
-    const body = await reportText(day, s.crews);
+    let body = null;
+    if (day) body = await reportText(day, s.crews);
+    else {
+      const today = localNow().day;
+      const tomorrow = new Date(Date.parse(today + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+      body = (await reportText(today, s.crews)) || (await reportText(tomorrow, s.crews));
+    }
     if (!body) return { sent: 0, body: null, reason: 'No call-outs for those crews that day' };
     const results = [];
     for (const to of s.to) {
@@ -605,7 +614,7 @@ function createSnow(db, {
     if (hm < s.time || hm >= '12:00' || (await getSetting('snow_report_sent_day', '')) === day) return null;
     await setSetting('snow_report_sent_day', day);
     const out = await sendReport(day);
-    return out.sent ? out : null;
+    return out.sent ? out : null; // (a day is always given here: only this morning's call-outs)
   }
 
   // ---------- so the call rings at 3 AM ----------
