@@ -1,97 +1,86 @@
-/* Snow call history, drawn the same way on the desktop Snow call tab (snow-ui.js) and in the phone app (snow-app.js).
-   Two views: By day (each call-out: how many were called, said yes, came in, missed; then the names) and By person
-   (each person: came in X of Y, and only the problems: missed calls, no-shows, said no). */
+/* Snow call history, the same on the desktop Snow call tab (snow-ui.js) and in the phone app (snow-app.js).
+   It's about people: who didn't show up or didn't answer, and how often (first); a leaderboard of who has answered the
+   most calls in a row; then everyone, each with their own record (tap to see every call-out and correct a mark). */
 (() => {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄️' };
   const sayHm = (hm) => { const [h, m] = String(hm).split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
   const dayLabel = (ymd) => new Date(ymd + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
-  // A "yes" on the call counts as coming in; the overnight person only marks exceptions (see cameIn in src/snow.js).
-  const yes = (p) => p.came === true || p.came_in === 1 || p.came_in === true || (p.status === 'coming' && p.came_in !== 0 && p.came_in !== false);
-  const no = (p) => p.came_in === 0 || p.came_in === false;
-  /** People who were actually phoned (not standby, not cancelled before their call). */
-  const phoned = (c) => c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
+  const times = (n) => `${n}×`;
+  const ANSWER = { coming: '✅ Said yes', not_coming: '❌ Said no', no_answer: "📵 Didn't answer", failed: "📵 Didn't answer", not_needed: '💤 Not needed',
+    waiting: '⏳ Being called', calling: '📞 Ringing', no_answer_retry: '⏳ Being called' };
 
   function controls(h, st, ranges) {
-    const crews = [...new Map(h.calls.map((c) => [c.crew, c.crew_name])).entries()];
+    const crews = [...new Map((h.people || []).map((p) => [p.crew, p.crew_name])).entries()];
     const chip = (attr, val, on, label) => `<button type="button" class="sh-chip ${on ? 'on' : ''}" ${attr}="${esc(val)}">${label}</button>`;
     return `<div class="sh-controls">
       <div class="sh-seg">${ranges.map(([k, l]) => chip('data-sh-range', k, st.range === k, l)).join('')}</div>
-      <div class="sh-seg">${chip('data-sh-mode', 'day', st.mode !== 'person', 'By day')}${chip('data-sh-mode', 'person', st.mode === 'person', 'By person')}
-        ${crews.length > 1 ? `<span class="sh-gap"></span>${chip('data-sh-crew', 'all', !st.crew || st.crew === 'all', 'All crews')}${crews.map(([k, n]) => chip('data-sh-crew', k, st.crew === k, `${ICON[k] || ''} ${esc(n)}`)).join('')}` : ''}</div>
+      ${crews.length > 1 ? `<div class="sh-seg">${chip('data-sh-crew', 'all', !st.crew || st.crew === 'all', 'All crews')}${crews.map(([k, n]) => chip('data-sh-crew', k, st.crew === k, `${ICON[k] || ''} ${esc(n)}`)).join('')}</div>` : ''}
     </div>`;
   }
 
-  function summary(calls) {
-    let called = 0; let said = 0; let came = 0; let missed = 0;
-    for (const c of calls) for (const p of phoned(c)) { called++; if (p.status === 'coming') said++; if (yes(p)) came++; if (['no_answer', 'failed'].includes(p.status)) missed++; }
-    return `<div class="sh-sum">
-      <div><b>${calls.length}</b><span>call-out${calls.length === 1 ? '' : 's'}</span></div>
-      <div><b>${called}</b><span>phoned</span></div><div><b>${said}</b><span>said yes</span></div>
-      <div class="ok"><b>${came}</b><span>came in</span></div><div class="${missed ? 'bad' : ''}"><b>${missed}</b><span>didn't answer</span></div></div>`;
+  /** One person's call-outs, newest first; each can be corrected (didn't show / came in anyway). */
+  function detail(p, opts) {
+    return `<div class="sh-log">${p.log.map((e) => `<div class="sh-entry">
+        <span class="sh-ed"><b>${esc(dayLabel(e.day))}</b><span>${esc(e.crew_name)} · ${esc(sayHm(e.start_time))}</span></span>
+        <span class="sh-ea">${ANSWER[e.status] || esc(e.status)}${e.no_show ? '<em class="bad">🚫 Didn\'t show</em>' : e.came && e.status !== 'coming' ? '<em class="ok">✓ Came in anyway</em>' : ''}</span>
+        ${opts.personAttrs ? `<button type="button" class="sh-fix" ${opts.personAttrs({ id: e.id, name: p.name }, { id: e.call_id })}>Fix</button>` : ''}
+      </div>`).join('')}${opts.hint ? `<div class="sh-hint">${opts.hint}</div>` : ''}</div>`;
+  }
+  const row = (p, st, section, inner, opts) => {
+    const k = `${section}:${p.key}`;
+    const open = st.open === k;
+    return `<div class="sh-row ${open ? 'open' : ''}"><button type="button" class="sh-rowhead" data-sh-open="${esc(k)}" aria-expanded="${open}">${inner}<span class="sh-arrow" aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+      ${open ? detail(p, opts) : ''}</div>`;
+  };
+
+  function noShows(people, st, opts) {
+    const bad = people.filter((p) => p.no_show || p.missed).sort((a, b) => (b.no_show * 2 + b.missed) - (a.no_show * 2 + a.missed) || a.name.localeCompare(b.name));
+    return `<section class="sh-sec"><h4 class="sh-h">🚫 Didn't show up or didn't answer</h4>
+      ${bad.length ? `<div class="sh-list">${bad.map((p) => row(p, st, 'bad', `
+        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)} · came in ${p.came_in} of ${p.called}</span></span>
+        <span class="sh-flags">${p.no_show ? `<span class="bad">Didn't show ${times(p.no_show)}${p.last_no_show ? ` · last ${esc(dayLabel(p.last_no_show))}` : ''}</span>` : ''}
+          ${p.missed ? `<span class="bad">Didn't answer ${times(p.missed)}${p.last_missed ? ` · last ${esc(dayLabel(p.last_missed))}` : ''}</span>` : ''}</span>`, opts)).join('')}</div>`
+        : '<p class="sh-good">✓ Nobody missed a call, and everyone who said yes came in.</p>'}</section>`;
   }
 
-  function byDay(calls, st, opts) {
-    if (!calls.length) return '<p class="sh-empty">No call-outs in these dates.</p>';
-    return `<div class="sh-list">${calls.map((c) => {
-      const ppl = phoned(c);
-      const n = (f) => ppl.filter(f).length;
-      const open = st.open === c.id;
-      const groups = [
-        ['ok', '✅ Came in', ppl.filter(yes)],
-        ['bad', "🚫 Said yes, didn't show", ppl.filter((p) => p.status === 'coming' && no(p))],
-        ['bad', "📵 Didn't answer", ppl.filter((p) => ['no_answer', 'failed'].includes(p.status) && !yes(p))],
-        ['', '❌ Said no', ppl.filter((p) => p.status === 'not_coming' && !yes(p))],
-        ['', '💤 Not needed', ppl.filter((p) => p.status === 'not_needed' && !yes(p))],
-        ['', '⏳ Still being called', ppl.filter((p) => ['waiting', 'calling', 'no_answer_retry'].includes(p.status) && !yes(p))],
-      ].filter((g) => g[2].length);
-      return `<article class="sh-card ${open ? 'open' : ''}">
-        <button type="button" class="sh-head" data-sh-open="${c.id}" aria-expanded="${open}">
-          <span class="sh-when"><b>${esc(dayLabel(c.day))}</b><span>${ICON[c.crew] || ''} ${esc(c.crew_name)} · start ${esc(sayHm(c.start_time))}${c.status === 'cancelled' ? ' · cancelled' : c.status === 'running' ? ' · running' : ''}</span></span>
-          <span class="sh-arrow" aria-hidden="true">${open ? '▴' : '▾'}</span>
-        </button>
-        <div class="sh-nums"><span><b>${ppl.length}</b>phoned</span><span><b>${n((p) => p.status === 'coming')}</b>said yes</span>
-          <span class="ok"><b>${n(yes)}</b>came in</span><span class="${n((p) => ['no_answer', 'failed'].includes(p.status)) ? 'bad' : ''}"><b>${n((p) => ['no_answer', 'failed'].includes(p.status))}</b>didn't answer</span></div>
-        ${open ? `<div class="sh-groups">${groups.map(([cls, title, ps]) => `<div class="sh-group ${cls}"><div class="sh-gt">${title} · ${ps.length}</div>
-            <div class="sh-names">${ps.map((p) => `<button type="button" class="sh-name" ${opts.personAttrs ? opts.personAttrs(p, c) : ''}>${esc(p.name)}</button>`).join('')}</div></div>`).join('')}
-          ${opts.hint ? `<div class="sh-hint">${opts.hint}</div>` : ''}</div>` : ''}
-      </article>`;
-    }).join('')}</div>`;
+  function leaderboard(people, st, opts) {
+    const all = people.filter((p) => p.answer_streak > 0).sort((a, b) => b.answer_streak - a.answer_streak || b.came_in - a.came_in || a.name.localeCompare(b.name));
+    if (!all.length) return '';
+    const top = st.allTop ? all : all.slice(0, 5);
+    const medal = ['🥇', '🥈', '🥉'];
+    return `<section class="sh-sec"><h4 class="sh-h">🏆 Leaderboard: calls answered in a row</h4>
+      <div class="sh-list">${top.map((p, i) => row(p, st, 'top', `
+        <span class="sh-rank">${medal[i] || `#${i + 1}`}</span>
+        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)} · best run ${p.best_answer_streak} · came in ${p.came_in} of ${p.called}</span></span>
+        <span class="sh-streak">🔥 ${p.answer_streak}<small>in a row</small></span>`, opts)).join('')}</div>
+      ${all.length > 5 ? `<button type="button" class="sh-more" data-sh-alltop="1">${st.allTop ? 'Show the top 5' : `Show all ${all.length}`}</button>` : ''}
+      <p class="sh-note">A run counts each call they picked up and answered. Missing a call, or saying yes and not showing, starts it again.</p></section>`;
   }
 
-  function byPerson(people, crewNames) {
-    if (!people.length) return '<p class="sh-empty">Nobody was phoned in these dates.</p>';
-    const groups = new Map();
-    for (const p of people) { if (!groups.has(p.crew)) groups.set(p.crew, []); groups.get(p.crew).push(p); }
-    return [...groups.entries()].map(([crew, list]) => `<div class="sh-gt sh-crew">${ICON[crew] || ''} ${esc(crewNames[crew] || list[0].crew_name)}</div>
-      <div class="sh-list">${list.map((p) => {
-        const flags = [
-          p.missed ? `<span class="bad">didn't answer ${p.missed}×</span>` : '',
-          p.yes_no_show ? `<span class="bad">said yes but didn't show ${p.yes_no_show}×</span>` : '',
-          p.said_no ? `<span>said no ${p.said_no}×</span>` : '',
-        ].filter(Boolean).join('');
-        const pct = p.called ? Math.round(100 * p.came_in / p.called) : 0;
-        return `<div class="sh-person">
-          <div class="sh-pn"><b>${esc(p.name)}</b><span>Came in <b>${p.came_in}</b> of ${p.called} call${p.called === 1 ? '' : 's'}</span></div>
-          <div class="sh-meter" aria-hidden="true"><i style="width:${pct}%"></i></div>
-          <div class="sh-flags">${flags || '<span class="ok">✓ No problems</span>'}</div>
-        </div>`;
-      }).join('')}</div>`).join('');
+  function everyone(people, st, opts) {
+    const list = [...people].sort((a, b) => a.name.localeCompare(b.name));
+    return `<section class="sh-sec"><h4 class="sh-h">👥 Everyone</h4>
+      <div class="sh-list">${list.map((p) => row(p, st, 'all', `
+        <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)}</span></span>
+        <span class="sh-counts"><span class="ok">Came in <b>${p.came_in}</b>/${p.called}</span>${p.no_show ? `<span class="bad">Didn't show <b>${p.no_show}</b></span>` : ''}${p.missed ? `<span class="bad">No answer <b>${p.missed}</b></span>` : ''}${p.said_no ? `<span>Said no <b>${p.said_no}</b></span>` : ''}</span>`, opts)).join('')}</div></section>`;
   }
 
   /**
-   * h: the /api/snow/history answer. st: { range, mode: 'day' | 'person', crew, open }.
-   * opts: { ranges: [[key, label]], personAttrs(p, call) → attributes for a name (to mark them), hint, csv }.
+   * h: the /api/snow/history answer. st: { range, crew, open }.
+   * opts: { ranges: [[key, label]], personAttrs(p, call) → attributes for the Fix button (to correct a mark), hint, csv }.
    */
   function render(h, st, opts = {}) {
     const ranges = opts.ranges || [['season', 'This winter'], ['30', 'Last 30 days'], ['7', 'Last 7 days']];
-    if (!h) return `${controls({ calls: [] }, st, ranges)}<p class="sh-empty">Loading…</p>`;
+    if (!h) return `${controls({}, st, ranges)}<p class="sh-empty">Loading…</p>`;
     const crew = st.crew && st.crew !== 'all' ? st.crew : null;
-    const calls = crew ? h.calls.filter((c) => c.crew === crew) : h.calls;
     const people = crew ? h.people.filter((p) => p.crew === crew) : h.people;
-    const crewNames = Object.fromEntries(h.calls.map((c) => [c.crew, c.crew_name]));
-    return `<div class="sh">${controls(h, st, ranges)}${summary(calls)}
-      ${st.mode === 'person' ? byPerson(people, crewNames) : byDay(calls, st, opts)}
+    const calls = crew ? h.calls.filter((c) => c.crew === crew) : h.calls;
+    const sum = (k) => people.reduce((n, p) => n + (p[k] || 0), 0);
+    return `<div class="sh">${controls(h, st, ranges)}
+      <div class="sh-sum"><div><b>${calls.length}</b><span>call-out${calls.length === 1 ? '' : 's'}</span></div><div class="ok"><b>${sum('came_in')}</b><span>came in</span></div>
+        <div class="${sum('no_show') ? 'bad' : ''}"><b>${sum('no_show')}</b><span>didn't show</span></div><div class="${sum('missed') ? 'bad' : ''}"><b>${sum('missed')}</b><span>didn't answer</span></div></div>
+      ${people.length ? `${noShows(people, st, opts)}${leaderboard(people, st, opts)}${everyone(people, st, opts)}` : '<p class="sh-empty">Nobody was called in these dates.</p>'}
       ${opts.csv ? `<a class="sh-csv" href="${esc(opts.csv)}" download>⬇ Download for Excel</a>` : ''}</div>`;
   }
 

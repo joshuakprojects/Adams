@@ -480,15 +480,36 @@ function createSnow(db, {
       for (const p of c.people) {
         if (p.status === 'cancelled' || p.status === 'reserve' || (p.status === 'not_needed' && !p.attempts)) continue; // never phoned
         const key = p.shoveler_id ? `id${p.shoveler_id}` : `n${p.name}`;
-        const t = people.get(key) || { name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0, yes_no_show: 0 };
+        const t = people.get(key) || { key, name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0,
+          yes_no_show: 0, last_no_show: null, last_missed: null, log: [] };
         t.called++;
         if (p.status === 'coming') t.said_yes++;
         else if (p.status === 'not_coming') t.said_no++;
-        else if (['no_answer', 'failed'].includes(p.status)) t.missed++;
+        else if (['no_answer', 'failed'].includes(p.status)) { t.missed++; t.last_missed = t.last_missed || c.day; }
         if (cameIn(p)) t.came_in++;
-        if (noShow(p)) { t.no_show++; if (p.status === 'coming') t.yes_no_show++; }
+        if (noShow(p)) { t.no_show++; t.last_no_show = t.last_no_show || c.day; if (p.status === 'coming') t.yes_no_show++; }
+        // Their call-outs, newest first (calls are newest first): for streaks and their own page.
+        t.log.push({ call_id: c.id, id: p.id, day: c.day, crew_name: c.crew_name, start_time: c.start_time, status: p.status, attempts: p.attempts,
+          came: cameIn(p), no_show: noShow(p), came_in: p.came_in, came_in_by: p.came_in_by });
         people.set(key, t);
       }
+    }
+    // Streaks, for the leaderboard. Answered: picked up and said yes or no (a missed call ends it).
+    // Came in: came in when called. Calls still running, or where they weren't needed, don't count either way.
+    for (const t of people.values()) {
+      const runs = (counts, breaks) => {
+        let cur = 0; let best = 0; let run = 0; let current = true;
+        for (const e of t.log) { // newest first
+          if (counts(e)) { run++; if (current) cur = run; } else if (breaks(e)) { best = Math.max(best, run); run = 0; current = false; }
+        }
+        return { current: cur, best: Math.max(best, run) };
+      };
+      const answered = (e) => ['coming', 'not_coming'].includes(e.status) && !e.no_show;
+      const missedIt = (e) => ['no_answer', 'failed'].includes(e.status) || e.no_show;
+      const a = runs(answered, missedIt);
+      const c = runs((e) => e.came, (e) => !e.came && (missedIt(e) || e.status === 'not_coming'));
+      t.answer_streak = a.current; t.best_answer_streak = a.best;
+      t.came_streak = c.current; t.best_came_streak = c.best;
     }
     const order = Object.keys(CREWS);
     return { from, to, calls, people: [...people.values()].sort((a, b) => order.indexOf(a.crew) - order.indexOf(b.crew) || a.name.localeCompare(b.name)) };

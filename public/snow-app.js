@@ -51,7 +51,7 @@
   let data = null;
   let view = 'call';
   const form = { crew: '', crewTouched: false, time: '04:00', day: '', dayTouched: false, pick: new Set(), need: null, place: '', note: '', script: '', now: false, notify: '' };
-  const hist = { range: 'season', mode: 'day', crew: 'all', data: null, open: null };
+  const hist = { range: 'season', crew: 'all', data: null, open: null };
   const crewName = (k) => data?.crews?.[k]?.name || 'Shovellers';
   const crewOne = (k, n) => (n === 1 ? (data?.crews?.[k]?.one || 'person') : crewName(k).toLowerCase());
   const inCrew = (k, all = false) => data.shovelers.filter((s) => (all || s.active) && (s.crew || 'shovel') === k);
@@ -341,7 +341,7 @@
     if (!hist.data) loadHistory().then(render).catch((err) => toast(err.message));
     return `<div class="card">${window.SNOW_HISTORY.render(hist.data, hist, {
       personAttrs: (p, c) => `data-person="${p.id}" data-call="${c.id}"`,
-      hint: "A yes counts as came in. Tap a name to correct it: said yes but didn't show, or came without saying yes.",
+      hint: "A yes counts as came in. Tap Fix to correct one: said yes but didn't show, or came in without saying yes.",
       csv: `/api/snow/history.csv?from=${r.from}&to=${r.to}`,
     })}</div>`;
   }
@@ -398,9 +398,9 @@
         toast(`Setup text sent to ${out.results.filter((r) => r.ok).length}`); await load(); return render();
       }
       if (d.shRange) { hist.range = d.shRange; hist.data = null; return render(); }
-      if (d.shMode) { hist.mode = d.shMode; return render(); }
-      if (d.shCrew) { hist.crew = d.shCrew; return render(); }
-      if (d.shOpen) { const id = Number(d.shOpen); hist.open = hist.open === id ? null : id; return render(); }
+      if (d.shCrew) { hist.crew = d.shCrew; hist.open = null; return render(); }
+      if (d.shOpen) { hist.open = hist.open === d.shOpen ? null : d.shOpen; return render(); }
+      if (d.shAlltop) { hist.allTop = !hist.allTop; return render(); }
     } catch (err) { toast(err.message); }
   });
   document.addEventListener('input', (e) => {
