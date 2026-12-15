@@ -67,6 +67,12 @@ module.exports = {
     clientSecret: env.QBO_CLIENT_SECRET || '',
     environment: env.QBO_ENVIRONMENT === 'production' ? 'production' : 'sandbox',
   },
+  // Email (Sign-offs), through Resend (the same account as the website). Blank = no email: copy or text the link instead.
+  email: {
+    resendKey: env.RESEND_API_KEY || '',
+    from: env.EMAIL_FROM || '', // e.g. "Adams Bros <office@adamsbros.ca>" on a domain verified in Resend
+    replyTo: env.EMAIL_REPLY_TO || '',
+  },
   // The one login allowed to add, change and remove logins.
   ownerEmail: String(env.OWNER_EMAIL || 'josh@adamsbros.ca').trim().toLowerCase(),
   cookieSecure: env.COOKIE_SECURE === 'true',
