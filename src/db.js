@@ -453,6 +453,7 @@ const ADDED_COLUMNS = {
     cleared_at: 'TEXT', // taken off the Snow call screen ("Clear the board")
     script: "TEXT NOT NULL DEFAULT ''", // the dispatcher's own opening for this call-out ('' = the usual one)
     crew: "TEXT NOT NULL DEFAULT 'shovel'", // which crew was called: plow | backup | sander | shovel
+    need: 'INTEGER NOT NULL DEFAULT 0', // how many are needed (0 = call everyone); see topUp() in src/snow.js
   },
   // Who actually came in (marked by the overnight person or the office): 1 came in, 0 didn't, NULL not marked yet.
   snow_call_people: {

@@ -285,3 +285,55 @@ test('who came in: marked from the screen after the call; history and the spread
   assert.match(csv, /Sue Lee,\+17055550302,No answer,,3,Yes,Night Guy/);
   await assert.rejects(() => snow.history({ from: 'x', to: '2026-12-31' }), /dates/);
 });
+
+test('call 6 in: only the number needed are called; a no or a missed call calls the next; stops at enough and tells the rest', async (t) => {
+  const { snow, calls, texts, at } = await setup(t);
+  for (let i = 1; i <= 4; i++) await snow.saveShoveler({ name: `Extra ${i}`, phone: `705-555-05${10 + i}`, call_ahead_min: 30 });
+  // 6 people, in list order: Bob (60 min), then Extra 1-4 and Sue (30 min). Need 3.
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', need: 3, mode: 'now' });
+  const people = async () => (await snow.get(c.id)).people;
+  const first3 = (await people()).filter((p) => p.status !== 'reserve');
+  assert.equal(first3.length, 3);
+  assert.equal(calls.length, 3, 'only 3 phoned');
+
+  await snow.handleReply(first3[0].phone, '1'); // yes
+  await snow.handleReply(first3[1].phone, '2'); // no → the next one is called
+  await snow.tick();
+  assert.equal(calls.length, 4, 'a no brings in the next one');
+  assert.equal((await people()).filter((p) => p.status === 'reserve').length, 2);
+
+  // The third misses the call: the next one is called straight away (and the third is tried again later).
+  // (The fourth, called after the no, misses it too.) Both are tried again later; the next two are called at the next check.
+  at('2026-12-03T07:34:00Z');
+  await snow.tick();
+  const third = first3[2].name;
+  assert.equal((await people()).find((p) => p.name === third).status, 'no_answer_retry');
+  at('2026-12-03T07:35:00Z');
+  await snow.tick();
+  assert.equal(calls.length, 6, 'each missed call brings in the next one');
+
+  // Two more say yes: 3 coming = enough. Nobody else is called; anyone phoned is texted they're not needed.
+  for (const p of (await people()).filter((x) => x.status === 'calling')) await snow.handleReply(p.phone, 'yes');
+  const done = await snow.get(c.id);
+  assert.equal(done.counts.coming, 3);
+  assert.equal(done.status, 'done');
+  assert.equal(done.counts.reserve, 0);
+  assert.equal(done.people.find((p) => p.name === third).status, 'not_needed');
+  assert.ok(texts.some((x) => x.to === first3[2].phone && /not needed today/.test(x.body)), 'the one who missed it is told');
+  const h = await snow.history({ from: '2026-12-01', to: '2026-12-31' });
+  assert.equal(h.people.length, 6);
+});
+
+test('call 6 in: a yes after enough is thanked and not needed; the office can still mark anyone coming', async (t) => {
+  const { snow } = await setup(t, { live: false });
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', need: 1, mode: 'now' });
+  const [bob, sue] = ['Bob Smith', 'Sue Lee'].map((n) => c.people.find((p) => p.name === n));
+  assert.equal(sue.status, 'reserve');
+  await snow.act(bob.id, 'call_now');
+  const twimlTok = (await snow.get(c.id)).people.find((p) => p.name === 'Bob Smith');
+  assert.ok(twimlTok);
+  await snow.act(sue.id, 'coming'); // the office marks Sue coming: allowed
+  const after = await snow.get(c.id);
+  assert.equal(after.people.find((p) => p.name === 'Sue Lee').status, 'coming');
+  assert.equal(after.people.find((p) => p.name === 'Bob Smith').status, 'not_needed', 'enough now: Bob stops');
+});

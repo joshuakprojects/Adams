@@ -10,7 +10,7 @@
   let data = null;
   let timer = null;
   let editing = null; // shoveler id being edited, or 'new'
-  const form = { crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', pick: null, notify: '', confirm: false };
+  const form = { need: null, crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', pick: null, notify: '', confirm: false };
   const hist = { open: false, range: 'season', from: '', to: '', data: null, openCall: null };
   const CREW_ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄' };
   const crewName = (k) => data.crews?.[k]?.name || 'Shovellers';
@@ -37,6 +37,8 @@
     const h = Math.floor(min / 60);
     return `in ${h} h${min % 60 ? ` ${min % 60} min` : ''}`;
   }
+  /** How many are needed: what was picked, else the crew's usual (shovellers: 6), else everyone (0). */
+  const needNow = () => (form.need ?? data.crews?.[form.crew]?.need ?? 0);
   /** The people in the crew being called (ticked or not). */
   const active = () => data.shovelers.filter((s) => s.active && (s.crew || 'shovel') === form.crew);
   const picked = () => (form.pick ? active().filter((s) => form.pick.has(s.id)) : active());
@@ -107,7 +109,7 @@
     const by = (list) => c.people.filter((p) => list.includes(p.status));
     // Did they actually come in? Marked by the overnight person (or the office in the morning), whatever they answered.
     const came = (p) => {
-      if (p.status === 'cancelled') return '';
+      if (['cancelled', 'reserve'].includes(p.status) || (p.status === 'not_needed' && !p.attempts && p.came_in == null)) return '';
       // While the call is still running, only ask about people who said yes (or are already marked).
       if (running && p.status !== 'coming' && p.came_in == null) return '';
       const who = p.came_in_by ? ` <span class="muted">· ${esc(p.came_in_by)}</span>` : '';
@@ -120,6 +122,8 @@
     const btn = (p, act, label) => `<button class="btn tiny" data-snow="${act}" data-id="${p.id}">${label}</button>`;
     const coming = by(['coming']).map((p) => tile({ ...p, detail: p.via === 'office' ? 'marked by the office' : `answered by ${p.via}` },
       running ? btn(p, 'not_coming', "Can't") : ''));
+    const standby = by(['reserve']).map((p, i) => tile({ ...p, detail: `On standby #${i + 1}: called if someone can't` }, running ? btn(p, 'call_now', 'Call now') : ''));
+    const notNeeded = by(['not_needed']).map((p) => tile({ ...p, detail: p.attempts ? 'Not needed: texted that we had enough' : 'Not needed (never called)' }, ''));
     const waiting = by(['waiting', 'calling', 'no_answer_retry']).map((p) => {
       const due = fromSql(p.due_at);
       const detail = p.status === 'calling' ? '📞 Ringing now…' : p.status === 'no_answer_retry' ? `No answer, calling again ${fromNow(due)} (call ${p.attempts + 1} of 3)`
@@ -132,8 +136,9 @@
     const col = (cls, icon, title, list, empty) => `<section class="sn-col ${cls}"><h3>${icon} ${title} <span>${list.length}</span></h3>${list.join('') || `<p class="muted">${empty}</p>`}</section>`;
     return `<div class="sn-cols">
       ${col('ok', '✅', 'Coming', coming, 'Nobody yet')}
-      ${running || waiting.length ? col('wait', '⏳', 'Waiting', waiting, 'Everyone has answered') : ''}
+      ${running || waiting.length ? col('wait', '⏳', 'Waiting', [...waiting, ...standby], 'Everyone has answered') : ''}
       ${col('no', '❌', "Can't / no answer", notComing, 'Nobody')}
+      ${notNeeded.length ? col('nn', '💤', 'Not needed', notNeeded, '') : ''}
     </div>`;
   }
 
@@ -144,8 +149,8 @@
     return `<div class="sn-hero running">
       <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON[c.crew] || '❄'} ${esc(c.crew_name || 'Snow')} call running</div>
         <h2>Start ${esc(sayHm(c.start_time))} · ${esc(dayWord(ymdOf(start)))}</h2>
-        <div class="sn-sub">At ${esc(c.place)}${c.note ? ` · ${esc(c.note)}` : ''} · ${esc(status)}</div></div>
-        <div class="sn-big"><b>${c.counts.coming || 0}</b><span>coming</span></div></div>
+        <div class="sn-sub">At ${esc(c.place)}${c.note ? ` · ${esc(c.note)}` : ''}${c.need ? ` · need ${c.need}` : ''} · ${esc(status)}</div></div>
+        <div class="sn-big"><b>${c.counts.coming || 0}${c.need ? `<small>/${c.need}</small>` : ''}</b><span>coming</span></div></div>
       ${c.live ? '' : '<div class="note-warn">Test mode: nobody is really phoned (Twilio isn\'t set up). Use the buttons to try it.</div>'}
       ${c.voice ? `<div class="muted small">Voice: ${esc(c.voice)}</div>` : ''}
     </div>
@@ -158,7 +163,7 @@
   function results(c) {
     const start = fromSql(c.start_at);
     const recent = Date.now() - start < 36 * 3600 * 1000;
-    const called = c.people.filter((p) => p.status !== 'cancelled');
+    const called = c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
     const unmarked = called.filter((p) => p.came_in == null).length;
     const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
     return `<div class="sn-hero ${c.status === 'cancelled' ? 'cancelled' : 'done'}">
@@ -177,6 +182,8 @@
     const ppl = active();
     const chosen = picked();
     const start = at(form.day, form.time);
+    const needRaw = needNow();
+    const need = needRaw && needRaw < chosen.length ? needRaw : 0;
     const firstCall = !chosen.length ? new Date() : new Date(Math.min(...chosen.map((s) => dueLocal(s, start).getTime())));
     const busy = (data.running || []).find((c) => c.crew === form.crew);
     const crews = Object.entries(data.crews || {});
@@ -210,14 +217,19 @@
           <button type="button" class="link" data-pick="all">all</button> · <button type="button" class="link" data-pick="none">none</button></span></div>
         ${ppl.length ? `<div class="sn-who">${ppl.map((s) => { const on = !form.pick || form.pick.has(s.id);
           const when = form.mode === 'now' ? 'right away' : whenText(dueLocal(s, start));
-          return `<label class="sn-pick ${on ? 'on' : ''}"><input type="checkbox" data-who="${s.id}" ${on ? 'checked' : ''}><b>${esc(s.name)}${s.note ? ` <span class="muted">· ${esc(s.note)}</span>` : ''}</b><span>${on ? `called ${esc(when)}` : 'not called'}</span></label>`; }).join('')}</div>`
+          const order = chosen.indexOf(s);
+          const standby = on && need && order >= need;
+          return `<label class="sn-pick ${on ? 'on' : ''} ${standby ? 'standby' : ''}"><input type="checkbox" data-who="${s.id}" ${on ? 'checked' : ''}><b>${esc(s.name)}${s.note ? ` <span class="muted">· ${esc(s.note)}</span>` : ''}</b><span>${!on ? 'not called' : standby ? `standby #${order - need + 1}: called if someone can't` : `called ${esc(when)}`}</span></label>`; }).join('')}</div>`
           : `<p class="muted">No ${esc(crewName(form.crew).toLowerCase())} yet. Add them below under Crews.</p>`}
         <label class="check sn-now"><input type="checkbox" id="sn-now" ${form.mode === 'now' ? 'checked' : ''}> Call everyone right now (not at their call-ahead times)</label></div></div>
+      <div class="sn-step"><span class="sn-n">5</span><div class="sn-body"><div class="sn-q">How many do you need?</div>
+        <div class="sn-chips">${[0, ...new Set([3, 4, 5, 6, 8, 10, need].filter((x) => x && x < chosen.length))].sort((a, b) => a - b).map((x) => `<button type="button" class="sn-chip ${need === x ? 'on' : ''}" data-need="${x}">${x ? x : 'Everyone'}</button>`).join('')}</div>
+        <div class="muted small">${need ? `Calls the first ${need} in the list. If someone says no or misses the call, the next one is called. Once ${need} say yes, nobody else is called, and anyone already phoned gets a text that they're not needed.` : `Everyone ticked is called.`}</div></div></div>
       <details class="sn-more"><summary>Text me the results</summary>
         <input class="sn-input" id="sn-notify" value="${esc(form.notify)}" placeholder="Your cell, e.g. 705-555-0100" aria-label="Text the results to"></details>
       <div class="sn-go ${warn ? 'warn' : ''}"><div><b>Start ${esc(whenText(start))}</b> (${esc(fromNow(start))}) · First call ${form.mode === 'now' ? 'right away' : `${esc(whenText(firstCall))} (${esc(fromNow(firstCall))})`}
           ${warn ? `<div>⚠ ${esc(warn)}</div>` : ''}</div>
-        <button class="btn primary big" id="sn-start" ${chosen.length ? '' : 'disabled'}>${form.confirm ? `Tap again to phone ${chosen.length}` : `Call the ${esc(crewName(form.crew).toLowerCase())}`}</button></div>
+        <button class="btn primary big" id="sn-start" ${chosen.length ? '' : 'disabled'}>${form.confirm ? `Tap again to phone ${need || chosen.length}` : need ? `Call ${need} ${esc(crewName(form.crew).toLowerCase())}` : `Call the ${esc(crewName(form.crew).toLowerCase())}`}</button></div>
     </div>`;
   }
 
@@ -276,7 +288,7 @@
   function historyBox() {
     const h = hist.data;
     const r = histRange();
-    const ANSWER = { coming: '✅ Yes', not_coming: '❌ No', no_answer: '📵 Missed', failed: '📵 Missed', cancelled: 'Not called', waiting: '⏳ Waiting', calling: '📞 Calling', no_answer_retry: '⏳ Calling again' };
+    const ANSWER = { coming: '✅ Yes', not_coming: '❌ No', no_answer: '📵 Missed', failed: '📵 Missed', cancelled: 'Not called', waiting: '⏳ Waiting', calling: '📞 Calling', no_answer_retry: '⏳ Calling again', reserve: 'Standby (not called)', not_needed: '💤 Not needed' };
     const cameText = (p) => (p.came_in === 1 || p.came_in === true ? '✅ Came in' : p.came_in === 0 || p.came_in === false ? '🚫 No' : '<span class="muted">not marked</span>');
     const body = !h ? '<p class="muted">Loading…</p>' : `
       <div class="sn-hist-sum"><b>${h.calls.length}</b> call-out${h.calls.length === 1 ? '' : 's'} from ${esc(dayWord(h.from))} to ${esc(dayWord(h.to))}</div>
@@ -341,11 +353,13 @@
     const day = t.closest('[data-day]');
     if (day) { form.day = day.dataset.day; form.dayTouched = true; return startUpdate(); }
     const cr = t.closest('[data-crew]');
-    if (cr) { form.crew = cr.dataset.crew; form.crewTouched = true; form.pick = null; form.time = data.crews?.[form.crew]?.start || form.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
+    if (cr) { form.crew = cr.dataset.crew; form.crewTouched = true; form.pick = null; form.need = null; form.time = data.crews?.[form.crew]?.start || form.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
     const hr = t.closest('[data-hist-range]');
     if (hr) { hist.range = hr.dataset.histRange; hist.data = null; render(); await loadHistory().catch((err) => toast(err.message)); return render(); }
     const hc = t.closest('[data-hist-call]');
     if (hc) { const id = Number(hc.dataset.histCall); hist.openCall = hist.openCall === id ? null : id; return render(); }
+    const nd = t.closest('[data-need]');
+    if (nd) { form.need = Number(nd.dataset.need); return startUpdate(); }
     const pk = t.closest('[data-pick]');
     if (pk) { form.pick = pk.dataset.pick === 'all' ? null : new Set(); return startUpdate(); }
     const ed = t.closest('[data-snow-edit]');
@@ -364,10 +378,10 @@
       return;
     }
     if (t.closest('#sn-start')) {
-      if (!form.confirm) { form.confirm = true; t.closest('#sn-start').textContent = `Tap again to phone ${picked().length}`; return; }
+      if (!form.confirm) { form.confirm = true; const n = needNow(); t.closest('#sn-start').textContent = `Tap again to phone ${n && n < picked().length ? n : picked().length}`; return; }
       form.confirm = false;
       try {
-        await api('/snow/start', { method: 'POST', body: { crew: form.crew, day: form.day, time: form.time, place: form.place, note: form.note, script: form.script,
+        await api('/snow/start', { method: 'POST', body: { need: needNow(), crew: form.crew, day: form.day, time: form.time, place: form.place, note: form.note, script: form.script,
           mode: form.mode, notify: form.notify, shovelers: picked().map((s) => s.id) } });
         toast(`${crewName(form.crew)} call started`);
         await load();
