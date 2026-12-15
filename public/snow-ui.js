@@ -114,14 +114,16 @@
   function columns(c) {
     const by = (list) => c.people.filter((p) => list.includes(p.status));
     // Did they actually come in? Marked by the overnight person (or the office in the morning), whatever they answered.
+    // A yes counts as came in. Only the corrections are marked: said yes but didn't show, or came without saying yes.
     const came = (p) => {
       if (['cancelled', 'reserve'].includes(p.status) || (p.status === 'not_needed' && !p.attempts && p.came_in == null)) return '';
-      // While the call is still running, only ask about people who said yes (or are already marked).
-      if (running && p.status !== 'coming' && p.came_in == null) return '';
       const who = p.came_in_by ? ` <span class="muted">· ${esc(p.came_in_by)}</span>` : '';
-      if (p.came_in === 1 || p.came_in === true) return `<div class="sn-came yes">✅ Came in${who} <button class="link small" data-snow="unmark" data-id="${p.id}">undo</button></div>`;
-      if (p.came_in === 0 || p.came_in === false) return `<div class="sn-came no">🚫 Didn't come in${who} <button class="link small" data-snow="unmark" data-id="${p.id}">undo</button></div>`;
-      return `<div class="sn-came ask"><span>Came in?</span><button class="btn tiny" data-snow="came_in" data-id="${p.id}">✓ Came in</button><button class="btn tiny" data-snow="no_show" data-id="${p.id}">✗ Didn't</button></div>`;
+      const undo = `<button class="link small" data-snow="unmark" data-id="${p.id}">undo</button>`;
+      if (p.came_in === 0 || p.came_in === false) return `<div class="sn-came no">🚫 Didn't show${who} ${undo}</div>`;
+      if ((p.came_in === 1 || p.came_in === true) && p.status !== 'coming') return `<div class="sn-came yes">✅ Came in anyway${who} ${undo}</div>`;
+      if (p.status === 'coming') return `<div class="sn-came ask"><button class="link small" data-snow="no_show" data-id="${p.id}">Didn't show?</button></div>`;
+      if (running) return '';
+      return `<div class="sn-came ask"><button class="link small" data-snow="came_in" data-id="${p.id}">Came in anyway?</button></div>`;
     };
     const tile = (p, actions) => `<div class="sn-person"><div><b>${esc(p.name)}</b><span>${esc(p.detail)}</span></div>${actions ? `<div class="sn-acts">${actions}</div>` : ''}${came(p)}</div>`;
     const running = c.status === 'running';
@@ -170,7 +172,6 @@
     const start = fromSql(c.start_at);
     const recent = Date.now() - start < 36 * 3600 * 1000;
     const called = c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
-    const unmarked = called.filter((p) => p.came_in == null).length;
     const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
     return `<div class="sn-hero ${c.status === 'cancelled' ? 'cancelled' : 'done'}">
       <div class="sn-hero-top"><div><div class="sn-kicker">${CREW_ICON[c.crew] || '❄'} Last ${esc((c.crew_name || 'snow').toLowerCase())} call${c.status === 'cancelled' ? ' (cancelled)' : ''}</div>
@@ -178,7 +179,7 @@
         <div class="sn-sub">At ${esc(c.place)} · ${called.length} called · ${c.counts.coming || 0} said yes · ${c.counts.not_coming || 0} said no · ${missed} missed the call</div></div>
         <div class="sn-bigs"><div class="sn-big"><b>${c.counts.coming || 0}</b><span>said yes</span></div>
           <div class="sn-big"><b>${c.counts.came_in || 0}</b><span>came in</span></div></div></div>
-      ${unmarked ? `<div class="sn-mark-note">Mark who actually came in: <b>${unmarked}</b> not marked yet.</div>` : '<div class="sn-mark-note ok">✓ Everyone is marked.</div>'}
+      <div class="sn-mark-note">A yes counts as came in. Only mark someone who said yes but didn't show, or who came without saying yes.</div>
       <div class="sn-hero-foot"><button class="btn tiny outline" data-snow="clear" data-call="${c.id}">Clear the board</button></div>
     </div>
     ${recent ? columns(c) : ''}`;
@@ -311,7 +312,7 @@
     const r = histRange();
     const body = window.SNOW_HISTORY ? window.SNOW_HISTORY.render(hist.data, hist, {
       personAttrs: (p, c) => `data-sh-mark="${p.id}" data-sh-call="${c.id}" title="Click to mark whether they came in"`,
-      hint: 'Click a name to mark whether they came in.',
+      hint: "A yes counts as came in. Click a name to correct it: said yes but didn't show, or came without saying yes.",
       csv: `/api/snow/history.csv?from=${r.from}&to=${r.to}`,
     }) : '';
     return `<details class="sn-card sn-history" id="sn-history" ${hist.shown ? 'open' : ''}><summary><h3>History: who answered and who came in</h3></summary>${body}</details>`;
@@ -497,8 +498,8 @@
     const id = el.dataset.shMark;
     const m = document.createElement('div');
     m.className = 'sn-markmenu';
-    m.innerHTML = `<b>${esc(el.textContent)}</b><button class="btn tiny" data-mark-act="came_in" data-id="${id}">✓ Came in</button>`
-      + `<button class="btn tiny" data-mark-act="no_show" data-id="${id}">✗ Didn't</button><button class="btn tiny" data-mark-act="unmark" data-id="${id}">Clear</button>`;
+    m.innerHTML = `<b>${esc(el.textContent)}</b><button class="btn tiny" data-mark-act="no_show" data-id="${id}">✗ Didn't show</button>`
+      + `<button class="btn tiny" data-mark-act="came_in" data-id="${id}">✓ Came in anyway</button><button class="btn tiny" data-mark-act="unmark" data-id="${id}">Undo</button>`;
     el.after(m);
   }
 

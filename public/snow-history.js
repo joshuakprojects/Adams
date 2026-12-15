@@ -6,7 +6,8 @@
   const ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄️' };
   const sayHm = (hm) => { const [h, m] = String(hm).split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
   const dayLabel = (ymd) => new Date(ymd + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
-  const yes = (p) => p.came_in === 1 || p.came_in === true;
+  // A "yes" on the call counts as coming in; the overnight person only marks exceptions (see cameIn in src/snow.js).
+  const yes = (p) => p.came === true || p.came_in === 1 || p.came_in === true || (p.status === 'coming' && p.came_in !== 0 && p.came_in !== false);
   const no = (p) => p.came_in === 0 || p.came_in === false;
   /** People who were actually phoned (not standby, not cancelled before their call). */
   const phoned = (c) => c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
@@ -27,7 +28,7 @@
     return `<div class="sh-sum">
       <div><b>${calls.length}</b><span>call-out${calls.length === 1 ? '' : 's'}</span></div>
       <div><b>${called}</b><span>phoned</span></div><div><b>${said}</b><span>said yes</span></div>
-      <div class="ok"><b>${came}</b><span>came in</span></div><div class="${missed ? 'bad' : ''}"><b>${missed}</b><span>missed</span></div></div>`;
+      <div class="ok"><b>${came}</b><span>came in</span></div><div class="${missed ? 'bad' : ''}"><b>${missed}</b><span>didn't answer</span></div></div>`;
   }
 
   function byDay(calls, st, opts) {
@@ -38,12 +39,11 @@
       const open = st.open === c.id;
       const groups = [
         ['ok', '✅ Came in', ppl.filter(yes)],
-        ['warn', '❓ Said yes, not marked', ppl.filter((p) => p.status === 'coming' && p.came_in == null)],
-        ['bad', "🚫 Didn't come in", ppl.filter(no)],
-        ['bad', '📵 Missed the call', ppl.filter((p) => ['no_answer', 'failed'].includes(p.status) && p.came_in == null)],
-        ['', '❌ Said no', ppl.filter((p) => p.status === 'not_coming' && p.came_in == null)],
-        ['', '💤 Not needed', ppl.filter((p) => p.status === 'not_needed' && p.came_in == null)],
-        ['', '⏳ Still being called', ppl.filter((p) => ['waiting', 'calling', 'no_answer_retry'].includes(p.status) && p.came_in == null)],
+        ['bad', "🚫 Said yes, didn't show", ppl.filter((p) => p.status === 'coming' && no(p))],
+        ['bad', "📵 Didn't answer", ppl.filter((p) => ['no_answer', 'failed'].includes(p.status) && !yes(p))],
+        ['', '❌ Said no', ppl.filter((p) => p.status === 'not_coming' && !yes(p))],
+        ['', '💤 Not needed', ppl.filter((p) => p.status === 'not_needed' && !yes(p))],
+        ['', '⏳ Still being called', ppl.filter((p) => ['waiting', 'calling', 'no_answer_retry'].includes(p.status) && !yes(p))],
       ].filter((g) => g[2].length);
       return `<article class="sh-card ${open ? 'open' : ''}">
         <button type="button" class="sh-head" data-sh-open="${c.id}" aria-expanded="${open}">
@@ -51,7 +51,7 @@
           <span class="sh-arrow" aria-hidden="true">${open ? '▴' : '▾'}</span>
         </button>
         <div class="sh-nums"><span><b>${ppl.length}</b>phoned</span><span><b>${n((p) => p.status === 'coming')}</b>said yes</span>
-          <span class="ok"><b>${n(yes)}</b>came in</span><span class="${n((p) => ['no_answer', 'failed'].includes(p.status)) ? 'bad' : ''}"><b>${n((p) => ['no_answer', 'failed'].includes(p.status))}</b>missed</span></div>
+          <span class="ok"><b>${n(yes)}</b>came in</span><span class="${n((p) => ['no_answer', 'failed'].includes(p.status)) ? 'bad' : ''}"><b>${n((p) => ['no_answer', 'failed'].includes(p.status))}</b>didn't answer</span></div>
         ${open ? `<div class="sh-groups">${groups.map(([cls, title, ps]) => `<div class="sh-group ${cls}"><div class="sh-gt">${title} · ${ps.length}</div>
             <div class="sh-names">${ps.map((p) => `<button type="button" class="sh-name" ${opts.personAttrs ? opts.personAttrs(p, c) : ''}>${esc(p.name)}</button>`).join('')}</div></div>`).join('')}
           ${opts.hint ? `<div class="sh-hint">${opts.hint}</div>` : ''}</div>` : ''}
@@ -66,11 +66,9 @@
     return [...groups.entries()].map(([crew, list]) => `<div class="sh-gt sh-crew">${ICON[crew] || ''} ${esc(crewNames[crew] || list[0].crew_name)}</div>
       <div class="sh-list">${list.map((p) => {
         const flags = [
-          p.missed ? `<span class="bad">${p.missed} missed call${p.missed === 1 ? '' : 's'}</span>` : '',
-          p.yes_no_show ? `<span class="bad">${p.yes_no_show} no-show after yes</span>` : '',
-          p.no_show - p.yes_no_show > 0 ? `<span class="bad">${p.no_show - p.yes_no_show} didn't come</span>` : '',
-          p.said_no ? `<span>${p.said_no} said no</span>` : '',
-          p.yes_unmarked ? `<span class="warn">${p.yes_unmarked} said yes, not marked</span>` : '',
+          p.missed ? `<span class="bad">didn't answer ${p.missed}×</span>` : '',
+          p.yes_no_show ? `<span class="bad">said yes but didn't show ${p.yes_no_show}×</span>` : '',
+          p.said_no ? `<span>said no ${p.said_no}×</span>` : '',
         ].filter(Boolean).join('');
         const pct = p.called ? Math.round(100 * p.came_in / p.called) : 0;
         return `<div class="sh-person">

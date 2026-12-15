@@ -204,17 +204,16 @@
     if (['coming', 'not_coming'].includes(p.status)) return p.via === 'office' ? 'Marked by hand' : `Answered by ${p.via === 'call' ? 'phone' : p.via}`;
     return '';
   }
-  const cameLine = (p, running) => {
-    if (p.came_in === 1 || p.came_in === true) return '<div class="came y">✓ Came in</div>';
-    if (p.came_in === 0 || p.came_in === false) return '<div class="came n">✗ Didn\'t come in</div>';
-    if (!running && p.status === 'coming') return '<div class="came q">Came in? Tap to mark</div>';
+  // A yes counts as came in. Only the corrections show: said yes but didn't show, or came without saying yes.
+  const cameLine = (p) => {
+    if (p.came_in === 0 || p.came_in === false) return `<div class="came n">✗ Didn't show${p.came_in_by ? ` · marked by ${esc(p.came_in_by)}` : ''}</div>`;
+    if ((p.came_in === 1 || p.came_in === true) && p.status !== 'coming') return `<div class="came y">✓ Came in anyway${p.came_in_by ? ` · marked by ${esc(p.came_in_by)}` : ''}</div>`;
     return '';
   };
   function callCard(c) {
     const isRun = c.status === 'running';
     const called = c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
     const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
-    const unmarked = called.filter((p) => p.came_in == null).length;
     const start = fromSql(c.start_at);
     const goal = c.need || called.length || 1;
     const groups = isRun
@@ -223,7 +222,7 @@
     const list = groups.map(([title, sts]) => {
       const ps = c.people.filter((p) => sts.includes(p.status));
       return ps.length ? `<div class="grp">${title} · ${ps.length}</div><div class="rows">${ps.map((p) => `<button class="row" data-person="${p.id}" data-call="${c.id}">
-        <span><b>${esc(p.name)}</b><span class="sub">${esc(personSub(p))}</span>${cameLine(p, isRun)}</span>
+        <span><b>${esc(p.name)}</b><span class="sub">${esc(personSub(p))}</span>${cameLine(p)}</span>
         <span class="st ${STATUS[p.status]?.[1] || ''}">${STATUS[p.status]?.[0] || esc(p.status)}</span></button>`).join('')}</div>` : '';
     }).join('');
     return `<section class="card" style="padding:10px">
@@ -235,7 +234,7 @@
           ${isRun ? `<div><b>${(c.counts.calling || 0) + (c.counts.waiting || 0) + (c.counts.no_answer_retry || 0)}</b><span>being called</span></div>` : `<div><b>${c.counts.came_in || 0}</b><span>came in</span></div>`}
           <div><b>${(c.counts.not_coming || 0) + missed}</b><span>can't / missed</span></div></div>
         ${isRun ? `<div class="bar"><i style="width:${Math.min(100, Math.round(100 * (c.counts.coming || 0) / goal))}%"></i></div>` : ''}
-        ${!isRun && called.length ? (unmarked ? `<div class="mark">Tap each person to mark who actually came in · <b>${unmarked}</b> not marked</div>` : '<div class="mark">✓ Everyone is marked</div>') : ''}
+        ${!isRun && called.length ? '<div class="mark">A yes counts as came in. Tap someone who said yes but didn\'t show, or who came without saying yes.</div>' : ''}
       </div>
       ${list}
       ${isRun ? `<button class="btn red big" data-cancel="${c.id}">Cancel the ${esc(c.crew_name.toLowerCase())} call-out</button>`
@@ -257,9 +256,9 @@
     const a = (act, label, cls = '') => `<button class="btn big ${cls}" data-act="${act}" data-id="${p.id}">${label}</button>`;
     sheet(`<h3>${esc(p.name)}</h3><div class="small mut">${STATUS[p.status]?.[0] || ''} · ${esc(personSub(p))}</div>
       <div class="acts">
-        <div class="lbl">Did they come in?</div>
-        <div class="grid2">${a('came_in', '✓ Came in', p.came_in === 1 || p.came_in === true ? 'y' : '')}${a('no_show', "✗ Didn't", p.came_in === 0 || p.came_in === false ? 'red' : '')}</div>
-        ${p.came_in != null ? a('unmark', 'Clear the mark') : ''}
+        <div class="lbl">${p.status === 'coming' ? 'They said yes' : 'They didn\'t say yes'}</div>
+        ${cameLine(p) ? `${cameLine(p)}${a('unmark', p.status === 'coming' ? 'Undo: they did come in' : 'Undo: they didn\'t come in')}`
+          : p.status === 'coming' ? a('no_show', "✗ They didn't show up", 'red') : a('came_in', '✓ They came in anyway', 'y')}
         ${isRun ? `<div class="lbl">Their answer</div>
           ${['waiting', 'no_answer_retry', 'reserve', 'no_answer', 'failed', 'not_coming', 'not_needed'].includes(p.status) ? a('call_now', '📞 Phone them now', 'dark') : ''}
           <div class="grid2">${p.status !== 'coming' ? a('coming', '✅ Coming') : ''}${p.status !== 'not_coming' ? a('not_coming', "❌ Can't") : ''}</div>` : ''}
@@ -342,7 +341,7 @@
     if (!hist.data) loadHistory().then(render).catch((err) => toast(err.message));
     return `<div class="card">${window.SNOW_HISTORY.render(hist.data, hist, {
       personAttrs: (p, c) => `data-person="${p.id}" data-call="${c.id}"`,
-      hint: 'Tap a name to mark whether they came in.',
+      hint: "A yes counts as came in. Tap a name to correct it: said yes but didn't show, or came without saying yes.",
       csv: `/api/snow/history.csv?from=${r.from}&to=${r.to}`,
     })}</div>`;
   }
@@ -374,7 +373,7 @@
       if (d.act) {
         await api(`/snow/people/${d.id}`, { body: { action: d.act } });
         buzz(); closeSheet();
-        toast({ came_in: 'Marked: came in', no_show: "Marked: didn't come in", unmark: 'Mark cleared', call_now: 'Phoning them now', coming: 'Marked coming', not_coming: "Marked can't" }[d.act] || 'Done');
+        toast({ came_in: 'Marked: came in anyway', no_show: "Marked: didn't show", unmark: 'Undone', call_now: 'Phoning them now', coming: 'Marked coming', not_coming: "Marked can't" }[d.act] || 'Done');
         await load(); if (hist.data) await loadHistory(); return render();
       }
       if (d.cancel) {

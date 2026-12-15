@@ -303,7 +303,7 @@ test('who came in: marked from the screen after the call; history and the spread
   assert.deepEqual([by['Sue Lee'].missed, by['Sue Lee'].came_in], [1, 1]);
   const csv = await snow.historyCsv({ from: '2026-12-01', to: '2026-12-31' });
   assert.match(csv, /^Date,Crew,Start,Name/);
-  assert.match(csv, /2026-12-03,Shovellers,4 AM,Bob Smith,\+17055550301,Yes,office,\d,No,Night Guy/);
+  assert.match(csv, /2026-12-03,Shovellers,4 AM,Bob Smith,\+17055550301,Yes,office,\d,No \(didn't show\),Night Guy/);
   assert.match(csv, /Sue Lee,\+17055550302,No answer,,3,Yes,Night Guy/);
   await assert.rejects(() => snow.history({ from: 'x', to: '2026-12-31' }), /dates/);
 });
@@ -390,7 +390,7 @@ test('morning report: at its time, once, who came in from that morning; nothing 
   const out = await snow.runReport();
   assert.equal(out.sent, 1);
   assert.equal(texts[0].to, '+17057732552');
-  assert.match(texts[0].body, /^ADAMS BROS Thu, Dec\.? 3\. SHOVELLERS \(start 4 AM\): Came in \(1\): Bob Smith\. Said yes, not marked: Sue Lee\./);
+  assert.match(texts[0].body, /^ADAMS BROS snow call, Thu, Dec\.? 3\nShovellers \(4 AM start\)\nCame in \(2\): Bob Smith, Sue Lee$/, 'a yes counts as came in');
   at('2026-12-03T11:30:00Z');
   assert.equal(await snow.runReport(), null, 'once a day');
   at('2026-12-04T11:16:00Z'); // next morning, no call-out

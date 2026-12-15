@@ -25,6 +25,12 @@ const CREWS = {
   sander: { name: 'Sanders', one: 'sander', start: '04:00' },
   shovel: { name: 'Shovellers', one: 'shoveller', start: '04:00', need: 6 },
 };
+/**
+ * Did they come in? A "yes" on the call counts as coming in. The overnight person only marks the exceptions:
+ * "didn't show" (came_in = 0) for someone who said yes, or "came in" (came_in = 1) for someone who came without saying yes.
+ */
+const cameIn = (p) => p.came_in === 1 || p.came_in === true || (p.status === 'coming' && p.came_in !== 0 && p.came_in !== false);
+const noShow = (p) => p.came_in === 0 || p.came_in === false;
 const crewOf = (k) => (CREWS[k] ? k : 'shovel');
 const RETRY_MINUTES = 5;
 const MAX_CALLS = 3;
@@ -180,8 +186,9 @@ function createSnow(db, {
     c.counts = { coming: 0, not_coming: 0, no_answer: 0, waiting: 0, calling: 0, cancelled: 0, failed: 0, reserve: 0, not_needed: 0, came_in: 0, no_show: 0 };
     for (const p of c.people) {
       c.counts[p.status] = (c.counts[p.status] || 0) + 1;
-      if (p.came_in === 1 || p.came_in === true) c.counts.came_in++;
-      if (p.came_in === 0 || p.came_in === false) c.counts.no_show++;
+      p.came = cameIn(p);
+      if (p.came) c.counts.came_in++;
+      if (noShow(p)) c.counts.no_show++;
     }
     c.say = sayTime(c.start_time);
     c.live = live;
@@ -473,14 +480,13 @@ function createSnow(db, {
       for (const p of c.people) {
         if (p.status === 'cancelled' || p.status === 'reserve' || (p.status === 'not_needed' && !p.attempts)) continue; // never phoned
         const key = p.shoveler_id ? `id${p.shoveler_id}` : `n${p.name}`;
-        const t = people.get(key) || { name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0, yes_no_show: 0, yes_unmarked: 0 };
+        const t = people.get(key) || { name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0, yes_no_show: 0 };
         t.called++;
         if (p.status === 'coming') t.said_yes++;
         else if (p.status === 'not_coming') t.said_no++;
         else if (['no_answer', 'failed'].includes(p.status)) t.missed++;
-        if (p.came_in === 1 || p.came_in === true) t.came_in++;
-        if (p.came_in === 0 || p.came_in === false) { t.no_show++; if (p.status === 'coming') t.yes_no_show++; }
-        if (p.status === 'coming' && p.came_in == null) t.yes_unmarked++;
+        if (cameIn(p)) t.came_in++;
+        if (noShow(p)) { t.no_show++; if (p.status === 'coming') t.yes_no_show++; }
         people.set(key, t);
       }
     }
@@ -495,7 +501,7 @@ function createSnow(db, {
     const lines = [['Date', 'Crew', 'Start', 'Name', 'Phone', 'Answer', 'Answered by', 'Calls made', 'Came in', 'Marked by'].join(',')];
     for (const c of h.calls) for (const p of c.people) {
       lines.push([c.day, c.crew_name, sayTime(c.start_time), p.name, p.phone, STATUS[p.status] || p.status, p.via, p.attempts,
-        p.came_in === 1 || p.came_in === true ? 'Yes' : p.came_in === 0 || p.came_in === false ? 'No' : '', p.came_in_by].map(cell).join(','));
+        cameIn(p) ? 'Yes' : noShow(p) ? 'No (didn\'t show)' : '', p.came_in_by].map(cell).join(','));
     }
     return lines.join('\n') + '\n';
   }
@@ -537,19 +543,17 @@ function createSnow(db, {
       const c = await get(id);
       const ppl = c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
       const names = (f) => ppl.filter(f).map((p) => p.name);
-      const came = names((p) => p.came_in === 1 || p.came_in === true);
-      const yesUnmarked = names((p) => p.status === 'coming' && p.came_in == null);
-      const noShow = names((p) => p.came_in === 0 || p.came_in === false);
-      const missed = names((p) => ['no_answer', 'failed'].includes(p.status));
-      const no = names((p) => p.status === 'not_coming');
-      parts.push([`${c.crew_name.toUpperCase()} (start ${sayTime(c.start_time)}):`,
-        `Came in (${came.length}): ${came.join(', ') || 'nobody marked yet'}.`,
-        yesUnmarked.length ? `Said yes, not marked: ${yesUnmarked.join(', ')}.` : '',
-        noShow.length ? `Didn't come in: ${noShow.join(', ')}.` : '',
-        no.length ? `Said no: ${no.join(', ')}.` : '',
-        missed.length ? `Missed the call: ${missed.join(', ')}.` : ''].filter(Boolean).join(' '));
+      const came = names(cameIn);
+      const didntShow = names((p) => noShow(p) && p.status === 'coming');
+      const no = names((p) => p.status === 'not_coming' && !cameIn(p));
+      const missed = names((p) => ['no_answer', 'failed'].includes(p.status) && !cameIn(p));
+      parts.push([`${c.crew_name} (${sayTime(c.start_time)} start)`,
+        `Came in (${came.length}): ${came.join(', ') || 'nobody'}`,
+        didntShow.length ? `Said yes but didn't show: ${didntShow.join(', ')}` : '',
+        no.length ? `Said no: ${no.join(', ')}` : '',
+        missed.length ? `Didn't answer: ${missed.join(', ')}` : ''].filter(Boolean).join('\n'));
     }
-    return `ADAMS BROS ${date}. ${parts.join(' ')}`;
+    return `ADAMS BROS snow call, ${date}\n${parts.join('\n\n')}`;
   }
   /** Send the report for a day now (the "Send it now" button). */
   async function sendReport(day = localNow().day) {
