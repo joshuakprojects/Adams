@@ -420,3 +420,14 @@ test('history: each person: no-shows and missed calls with the last date; answer
   assert.deepEqual([by['Sue Lee'].answer_streak, by['Sue Lee'].best_answer_streak, by['Sue Lee'].came_streak], [4, 4, 4]);
   assert.deepEqual(by['Sue Lee'].log.map((e) => e.day), ['2026-12-04', '2026-12-03', '2026-12-02', '2026-12-01'], 'newest first');
 });
+
+test('morning report "Send it now": the evening before, it sends tomorrow morning\'s call-out', async (t) => {
+  const { snow, texts, at } = await setup(t, { live: false });
+  await snow.saveReportSettings({ time: '06:15', to: '705-773-2552', crews: ['shovel'] });
+  at('2026-12-02T23:00:00Z'); // 6 PM on Dec 2
+  const c = await snow.start({ day: '2026-12-03', time: '04:00' });
+  await snow.act(c.people[0].id, 'coming');
+  const out = await snow.sendReport();
+  assert.equal(out.sent, 1);
+  assert.match(texts.at(-1).body, /^ADAMS BROS snow call, Thu, Dec\.? 3\n/);
+});
