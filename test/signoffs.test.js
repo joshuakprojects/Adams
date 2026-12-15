@@ -29,7 +29,7 @@ function png(w = 120, h = 40) {
 async function setup(t, { email = true } = {}) {
   const db = await testDb(t);
   const emails = []; const texts = [];
-  const s = createSignoffs(db, { publicUrl: 'https://dispatch.example', emailReady: () => email, textReady: () => true,
+  const s = createSignoffs(db, { publicUrl: 'https://dispatch.example', emailReady: () => email, textReady: () => true, background: false, gapMs: 0,
     sendEmail: async (m) => { emails.push(m); return { ok: true }; }, sendText: async (to, body) => { texts.push({ to, body }); } });
   return { db, s, emails, texts };
 }
@@ -56,7 +56,7 @@ test('sign-offs: three policies, everyone emailed their own link, each reads, ti
   assert.equal(bob.status, 'sent');
   assert.equal(bob.token, undefined, 'the office list never shows the key itself, only the link');
   const late = await makePdf('late');
-  await assert.rejects(() => s.addFile(d.id, 'Late.pdf', late), /already been sent/);
+  await assert.rejects(() => s.addFile(d.id, 'Late.pdf', late), /People have it already/);
   await assert.rejects(() => s.addPeople(d.id, [{ name: 'Bob Smith', email: 'bob@x.ca' }]), /already has this sign-off/);
 
   // Bob opens his link, opens one PDF, then signs.
@@ -148,7 +148,7 @@ test('sign-off pages: the office API, the link page, signing, and the printable 
   await createUser(db, { email: 'office@test.ca', name: 'Vanessa', password: 'password123', role: 'office' });
   await createUser(db, { email: 'night@test.ca', name: 'Night', password: 'password123', role: 'snow' });
   const emails = [];
-  const signoffs = createSignoffs(db, { publicUrl: 'https://dispatch.example', emailReady: () => true, sendEmail: async (m) => { emails.push(m); return { ok: true }; } });
+  const signoffs = createSignoffs(db, { publicUrl: 'https://dispatch.example', emailReady: () => true, gapMs: 0, sendEmail: async (m) => { emails.push(m); return { ok: true }; } });
   const server = createApp({ db, dispatch: createDispatch(db), signoffs }).listen(0);
   t.after(() => server.close());
   const base = `http://localhost:${server.address().port}`;
@@ -175,8 +175,12 @@ test('sign-off pages: the office API, the link page, signing, and the printable 
   const list = (await api('/sign')).data;
   assert.equal(list.contacts.length, 2);
   assert.equal(list.email_ready, true);
-  const withPeople = (await api(`/sign/${d.id}/people`, { people: list.contacts })).data;
+  let withPeople = (await api(`/sign/${d.id}/people`, { people: list.contacts })).data;
   assert.equal(withPeople.people.length, 2);
+  assert.ok(withPeople.people.every((p) => p.status === 'sending' || p.status === 'sent'), 'sent in the background');
+  await signoffs.drain();
+  withPeople = (await api(`/sign/${d.id}`)).data;
+  assert.ok(withPeople.people.every((p) => p.status === 'sent'));
   assert.equal(emails.length, 2);
   const link = withPeople.people[0].link.replace('https://dispatch.example', base);
 
@@ -219,4 +223,15 @@ test('sign-off pages: the office API, the link page, signing, and the printable 
   assert.match(emails.at(-1).subject, /^Reminder: Please read and sign: Policies/);
   assert.equal((await api(`/sign/people/${sue.id}/cancel`, {})).data.counts.people, 1);
   assert.equal((await fetch(withPeople.people[1].link.replace('https://dispatch.example', base))).status, 200);
+});
+
+test('emails: Resend says "too many" → waits and tries again', async () => {
+  const { sendEmailResend } = require('../src/signoffs');
+  let n = 0;
+  const fetchImpl = async () => (++n < 3 ? { ok: false, status: 429, json: async () => ({ message: 'Too many requests' }) } : { ok: true, status: 200 });
+  const out = await sendEmailResend({ to: 'a@x.ca', subject: 's', text: 't' }, { key: 'k', from: 'Adams Bros <office@adamsbros.ca>', fetchImpl, pause: 1 });
+  assert.deepEqual(out, { ok: true });
+  assert.equal(n, 3);
+  const bad = await sendEmailResend({ to: 'a@x.ca', subject: 's', text: 't' }, { key: 'k', from: 'x@y.ca', fetchImpl: async () => ({ ok: false, status: 403, json: async () => ({ message: 'The adamsbros.ca domain is not verified' }) }) });
+  assert.match(bad.error, /not verified/);
 });
