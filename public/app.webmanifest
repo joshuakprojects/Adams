@@ -1,0 +1,19 @@
+{
+  "name": "Adams Bros Dispatch",
+  "short_name": "Adams Bros",
+  "description": "Adams Bros dispatch: the board, reception, our sites and snow call-outs. Each login sees what it's allowed to.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "/brand/app-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/brand/app-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/brand/app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Snow call", "url": "/snow-app", "icons": [{ "src": "/brand/snow-192.png", "sizes": "192x192" }] }
+  ]
+}

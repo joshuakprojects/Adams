@@ -1,0 +1,52 @@
+/* Snow call history (public/snow-history.js), on the desktop Snow call tab and in the phone app. */
+.sh { display: grid; gap: 12px; }
+.sh-controls { display: grid; gap: 8px; }
+.sh-seg { display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; padding: 1px; }
+.sh-seg::-webkit-scrollbar { display: none; }
+.sh-gap { width: 8px; }
+.sh-chip { flex: 0 0 auto; border: 2px solid #e2e2dc; background: #fff; color: #111; border-radius: 999px; padding: 6px 12px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; min-height: 38px; white-space: nowrap; }
+.sh-chip.on { background: #111; color: #ffd101; border-color: #111; }
+.sh-sum { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.sh-sum div { background: #f4f4ef; border-radius: 12px; padding: 7px 2px; text-align: center; min-width: 0; }
+.sh-sum b { display: block; font-size: 21px; line-height: 1.1; }
+.sh-sum span { font-size: 11.5px; color: #6a6a64; display: block; line-height: 1.2; }
+.sh-sum .ok { background: #e8f6ec; } .sh-sum .ok b { color: #1e7a3d; }
+.sh-sum .bad { background: #fcecea; } .sh-sum .bad b { color: #b33a2e; }
+.sh-list { display: grid; gap: 8px; }
+.sh-card { background: #fff; border: 1px solid #e2e2dc; border-radius: 14px; overflow: hidden; }
+.sh-card.open { border-color: #e8c400; box-shadow: 0 0 0 2px #ffd10155; }
+.sh-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px 4px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sh-when b { display: block; font-size: 17px; } .sh-when span { font-size: 13.5px; color: #6a6a64; }
+.sh-arrow { color: #6a6a64; font-size: 15px; }
+.sh-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 6px 10px 12px; }
+.sh-nums span { font-size: 12px; color: #6a6a64; text-align: center; }
+.sh-nums b { display: block; font-size: 20px; color: #111; line-height: 1.15; }
+.sh-nums .ok b { color: #1e7a3d; } .sh-nums .bad b { color: #b33a2e; }
+.sh-groups { border-top: 1px solid #eee; padding: 10px 14px 12px; display: grid; gap: 10px; }
+.sh-gt { font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #6a6a64; margin-bottom: 4px; }
+.sh-crew { margin: 6px 2px 0; }
+.sh-group.ok .sh-gt { color: #1e7a3d; } .sh-group.bad .sh-gt { color: #b33a2e; } .sh-group.warn .sh-gt { color: #8a6d00; }
+.sh-names { display: flex; flex-wrap: wrap; gap: 6px; }
+.sh-name { border: 1px solid #e2e2dc; background: #f7f7f3; border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 15px; color: inherit; cursor: pointer; min-height: 38px; }
+.sh-group.ok .sh-name { background: #e8f6ec; border-color: #bfe0c8; } .sh-group.bad .sh-name { background: #fcecea; border-color: #f2cfcb; } .sh-group.warn .sh-name { background: #fff6d6; border-color: #efdf9b; }
+.sh-hint { font-size: 13px; color: #6a6a64; }
+.sh-person { background: #fff; border: 1px solid #e2e2dc; border-radius: 14px; padding: 10px 14px; display: grid; gap: 6px; }
+.sh-pn { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sh-pn b { font-size: 16.5px; } .sh-pn span { font-size: 14px; color: #444; } .sh-pn span b { font-size: 16px; color: #1e7a3d; }
+.sh-meter { height: 7px; border-radius: 4px; background: #eee; overflow: hidden; } .sh-meter i { display: block; height: 100%; background: #1e8a43; }
+.sh-flags { display: flex; flex-wrap: wrap; gap: 5px; }
+.sh-flags span { font-size: 12.5px; border-radius: 8px; padding: 3px 8px; background: #f1f1ec; color: #444; }
+.sh-flags .bad { background: #fcecea; color: #b33a2e; font-weight: 700; } .sh-flags .warn { background: #fff6d6; color: #8a6d00; font-weight: 700; } .sh-flags .ok { background: #e8f6ec; color: #1e7a3d; font-weight: 700; }
+.sh-empty { text-align: center; color: #6a6a64; padding: 20px 8px; margin: 0; }
+.sh-csv { justify-self: start; font-weight: 700; text-decoration: none; border: 2px solid #e2e2dc; border-radius: 12px; padding: 9px 14px; color: inherit; }
+@media (max-width: 520px) { .sh-sum { gap: 4px; } .sh-sum b { font-size: 19px; } .sh-sum span { font-size: 10.5px; } }
+@media (prefers-color-scheme: dark) {
+  .snow-app .sh-chip, .snow-app .sh-card, .snow-app .sh-person { background: #1b1b19; color: #f2f2ee; border-color: #34342f; }
+  .snow-app .sh-chip.on { background: #ffd101; color: #111; border-color: #ffd101; }
+  .snow-app .sh-sum div, .snow-app .sh-flags span, .snow-app .sh-name { background: #24241f; color: #e8e8e2; border-color: #34342f; }
+  .snow-app .sh-nums b { color: #f2f2ee; } .snow-app .sh-pn span { color: #cfcfc8; } .snow-app .sh-meter { background: #2e2e29; }
+  .snow-app .sh-sum .ok, .snow-app .sh-group.ok .sh-name, .snow-app .sh-flags .ok { background: #13321f; color: #7fd69a; }
+  .snow-app .sh-sum .bad, .snow-app .sh-group.bad .sh-name, .snow-app .sh-flags .bad { background: #3a1714; color: #ff9d92; }
+  .snow-app .sh-group.warn .sh-name, .snow-app .sh-flags .warn { background: #3a3410; color: #ffe16b; }
+  .snow-app .sh-groups { border-color: #34342f; } .snow-app .sh-csv { border-color: #34342f; }
+}

@@ -473,13 +473,14 @@ function createSnow(db, {
       for (const p of c.people) {
         if (p.status === 'cancelled' || p.status === 'reserve' || (p.status === 'not_needed' && !p.attempts)) continue; // never phoned
         const key = p.shoveler_id ? `id${p.shoveler_id}` : `n${p.name}`;
-        const t = people.get(key) || { name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0, yes_no_show: 0 };
+        const t = people.get(key) || { name: p.name, crew: c.crew, crew_name: c.crew_name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0, yes_no_show: 0, yes_unmarked: 0 };
         t.called++;
         if (p.status === 'coming') t.said_yes++;
         else if (p.status === 'not_coming') t.said_no++;
         else if (['no_answer', 'failed'].includes(p.status)) t.missed++;
         if (p.came_in === 1 || p.came_in === true) t.came_in++;
         if (p.came_in === 0 || p.came_in === false) { t.no_show++; if (p.status === 'coming') t.yes_no_show++; }
+        if (p.status === 'coming' && p.came_in == null) t.yes_unmarked++;
         people.set(key, t);
       }
     }
@@ -497,6 +498,80 @@ function createSnow(db, {
         p.came_in === 1 || p.came_in === true ? 'Yes' : p.came_in === 0 || p.came_in === false ? 'No' : '', p.came_in_by].map(cell).join(','));
     }
     return lines.join('\n') + '\n';
+  }
+
+  // ---------- the morning report: who came in, texted at a set time (e.g. 6:15 AM to Danielle) ----------
+  const getSetting = async (k, fallback = '') => (await db.get('SELECT value FROM settings WHERE key = ?', k))?.value ?? fallback;
+  const setSetting = (k, v) => db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, String(v));
+  /** The local date and time now: { day: 'YYYY-MM-DD', hm: 'HH:MM' }. */
+  function localNow() {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      .formatToParts(now()).map((x) => [x.type, x.value]));
+    return { day: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
+  }
+  async function reportSettings() {
+    const s = parseJson(await getSetting('snow_report', '{}'), {});
+    return { time: /^\d{2}:\d{2}$/.test(s.time || '') ? s.time : '06:15', to: Array.isArray(s.to) ? s.to : [], crews: Array.isArray(s.crews) && s.crews.length ? s.crews : ['shovel'] };
+  }
+  async function saveReportSettings(input) {
+    const time = String(input.time || '06:15');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new SnowError('Pick the time to send it');
+    const raw = Array.isArray(input.to) ? input.to : String(input.to || '').split(/[\n,;]+/);
+    const to = [...new Set(raw.map((x) => String(x).trim()).filter(Boolean).map((x) => {
+      const n = sms.normalizePhone(x);
+      if (!n) throw new SnowError(`"${x}" doesn't look like a cell number`);
+      return n;
+    }))].slice(0, 5);
+    const crews = (Array.isArray(input.crews) ? input.crews : []).filter((k) => CREWS[k]);
+    const s = { time, to, crews: crews.length ? crews : ['shovel'] };
+    await setSetting('snow_report', JSON.stringify(s));
+    return s;
+  }
+  /** The report text for a day's call-outs of those crews, or null if there were none. */
+  async function reportText(day, crews) {
+    const rows = await db.all(`SELECT id FROM snow_calls WHERE day = ? AND status <> 'cancelled' AND crew IN (${crews.map(() => '?').join(', ')}) ORDER BY crew, id`, day, ...crews);
+    if (!rows.length) return null;
+    const date = new Date(day + 'T12:00:00Z').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const parts = [];
+    for (const { id } of rows) {
+      const c = await get(id);
+      const ppl = c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
+      const names = (f) => ppl.filter(f).map((p) => p.name);
+      const came = names((p) => p.came_in === 1 || p.came_in === true);
+      const yesUnmarked = names((p) => p.status === 'coming' && p.came_in == null);
+      const noShow = names((p) => p.came_in === 0 || p.came_in === false);
+      const missed = names((p) => ['no_answer', 'failed'].includes(p.status));
+      const no = names((p) => p.status === 'not_coming');
+      parts.push([`${c.crew_name.toUpperCase()} (start ${sayTime(c.start_time)}):`,
+        `Came in (${came.length}): ${came.join(', ') || 'nobody marked yet'}.`,
+        yesUnmarked.length ? `Said yes, not marked: ${yesUnmarked.join(', ')}.` : '',
+        noShow.length ? `Didn't come in: ${noShow.join(', ')}.` : '',
+        no.length ? `Said no: ${no.join(', ')}.` : '',
+        missed.length ? `Missed the call: ${missed.join(', ')}.` : ''].filter(Boolean).join(' '));
+    }
+    return `ADAMS BROS ${date}. ${parts.join(' ')}`;
+  }
+  /** Send the report for a day now (the "Send it now" button). */
+  async function sendReport(day = localNow().day) {
+    const s = await reportSettings();
+    if (!s.to.length) throw new SnowError('Add a cell number to send it to');
+    const body = await reportText(day, s.crews);
+    if (!body) return { sent: 0, body: null, reason: 'No call-outs for those crews that day' };
+    const results = [];
+    for (const to of s.to) {
+      try { await send(to, body); results.push({ to, ok: true }); } catch (err) { results.push({ to, ok: false, error: err.message }); }
+    }
+    return { sent: results.filter((r) => r.ok).length, results, body };
+  }
+  /** Checked every minute: at the set time, once a day, if there was a call-out that morning. Not after noon. */
+  async function runReport() {
+    const s = await reportSettings();
+    if (!s.to.length) return null;
+    const { day, hm } = localNow();
+    if (hm < s.time || hm >= '12:00' || (await getSetting('snow_report_sent_day', '')) === day) return null;
+    await setSetting('snow_report_sent_day', day);
+    const out = await sendReport(day);
+    return out.sent ? out : null;
   }
 
   // ---------- so the call rings at 3 AM ----------
@@ -540,7 +615,7 @@ function createSnow(db, {
       + 'Then make it a Favourite so the call rings through Do Not Disturb at night.' };
   }
 
-  return { listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
+  return { reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice, live: () => live };
 }
 

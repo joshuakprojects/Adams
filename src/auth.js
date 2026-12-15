@@ -121,13 +121,19 @@ function authRoutes(app, db) {
 
 /** Attach req.user if the session cookie is valid. */
 function loadUser(db) {
-  return async (req, _res, next) => {
+  return async (req, res, next) => {
     try {
       const token = parseCookies(req.headers.cookie)[COOKIE];
       if (token) {
         const row = await db.get(`SELECT u.id, u.email, u.name, u.role, u.active, u.boss_notes, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`, token);
         if (row && Number(row.active) && row.expires_at > new Date().toISOString()) {
           req.user = { id: row.id, email: row.email, name: row.name, role: row.role || 'admin', boss_notes: Number(row.boss_notes) || 0 };
+          // Stay logged in while the app is used: each day it's used, the login is good for another 30 days.
+          if (new Date(row.expires_at).getTime() - Date.now() < (SESSION_DAYS - 1) * 864e5 && res && typeof res.setHeader === 'function' && !res.headersSent) {
+            const expires = new Date(Date.now() + SESSION_DAYS * 864e5);
+            await db.run('UPDATE sessions SET expires_at = ? WHERE token = ?', expires.toISOString(), token);
+            res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Expires=${expires.toUTCString()}${config.cookieSecure ? '; Secure' : ''}`);
+          }
         }
       }
       next();

@@ -138,13 +138,21 @@ test('the overnight snow dispatcher login: the Snow call and nothing else', asyn
   assert.equal((await page('/')).headers.get('location'), '/snow-app');
   const app = await page('/snow-app');
   assert.equal(app.status, 200);
-  assert.match(await app.text(), /rel="manifest" href="\/snow-app.webmanifest"/);
+  assert.match(await app.text(), /rel="manifest" href="\/app.webmanifest"/);
   assert.equal((await page('/snow-app', false)).headers.get('location'), '/login?next=/snow-app');
-  const manifest = await (await page('/snow-app.webmanifest', false)).json();
-  assert.equal(manifest.start_url, '/snow-app');
+  const manifest = await (await page('/app.webmanifest', false)).json();
+  assert.equal(manifest.start_url, '/', 'one app for everyone: each login lands on its own page');
   assert.equal(manifest.display, 'standalone');
   assert.ok(manifest.icons.some((i) => i.sizes === '512x512'));
-  assert.equal((await page('/snow-sw.js', false)).status, 200);
+  assert.equal((await page('/sw.js', false)).status, 200);
+  assert.match(await (await page('/login', false)).text(), /rel="manifest" href="\/app.webmanifest"/);
+
+  // Using the app keeps the login going: a login with 5 days left is good for 30 days again.
+  await db.run('UPDATE sessions SET expires_at = ?', new Date(Date.now() + 5 * 864e5).toISOString());
+  const renewed = await page('/api/me');
+  assert.match(renewed.headers.get('set-cookie') || '', /Expires=/);
+  const left = (new Date((await db.get('SELECT expires_at FROM sessions')).expires_at) - Date.now()) / 864e5;
+  assert.ok(left > 29, `renewed to ${left} days`);
   assert.equal((await page('/brand/snow-192.png', false)).status, 200);
 });
 
@@ -362,4 +370,30 @@ test('removing someone: gone from the list, their past call-outs stay; not while
   await snow.removeShoveler(bob.id);
   assert.equal((await snow.listShovelers({ all: true })).length, 0);
   assert.equal((await snow.get(c.id)).people[0].name, 'Bob Smith', 'history keeps the name');
+});
+
+test('morning report: at its time, once, who came in from that morning; nothing on a morning with no call-out', async (t) => {
+  const { snow, texts, at } = await setup(t, { live: false });
+  await assert.rejects(() => snow.saveReportSettings({ time: '6:15', to: '705-773-2552' }), /time/);
+  await assert.rejects(() => snow.saveReportSettings({ time: '06:15', to: 'danielle' }), /cell number/);
+  const s = await snow.saveReportSettings({ time: '06:15', to: '705-773-2552', crews: ['shovel'] });
+  assert.deepEqual(s, { time: '06:15', to: ['+17057732552'], crews: ['shovel'] });
+
+  at('2026-12-03T08:00:00Z'); // 3 AM
+  assert.equal(await snow.runReport(), null, 'too early');
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', mode: 'now' }, 'Night');
+  const [bob, sue] = ['Bob Smith', 'Sue Lee'].map((n) => c.people.find((p) => p.name === n).id);
+  await snow.act(bob, 'coming'); await snow.act(sue, 'coming');
+  await snow.act(bob, 'came_in', 'Night');
+  texts.length = 0;
+  at('2026-12-03T11:15:00Z'); // 6:15 AM
+  const out = await snow.runReport();
+  assert.equal(out.sent, 1);
+  assert.equal(texts[0].to, '+17057732552');
+  assert.match(texts[0].body, /^ADAMS BROS Thu, Dec\.? 3\. SHOVELLERS \(start 4 AM\): Came in \(1\): Bob Smith\. Said yes, not marked: Sue Lee\./);
+  at('2026-12-03T11:30:00Z');
+  assert.equal(await snow.runReport(), null, 'once a day');
+  at('2026-12-04T11:16:00Z'); // next morning, no call-out
+  assert.equal(await snow.runReport(), null);
+  assert.equal(texts.length, 1);
 });
