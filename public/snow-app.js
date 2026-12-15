@@ -51,7 +51,7 @@
   let data = null;
   let view = 'call';
   const form = { crew: '', crewTouched: false, time: '04:00', day: '', dayTouched: false, pick: new Set(), need: null, place: '', note: '', script: '', now: false, notify: '' };
-  const hist = { range: 'season', data: null, open: null };
+  const hist = { range: 'season', mode: 'day', crew: 'all', data: null, open: null };
   const crewName = (k) => data?.crews?.[k]?.name || 'Shovellers';
   const crewOne = (k, n) => (n === 1 ? (data?.crews?.[k]?.one || 'person') : crewName(k).toLowerCase());
   const inCrew = (k, all = false) => data.shovelers.filter((s) => (all || s.active) && (s.crew || 'shovel') === k);
@@ -280,7 +280,25 @@
               <span class="sub" style="display:block">${s.call_at ? `called at ${esc(shortHm(s.call_at))}` : `${s.call_ahead_min} min ahead`}${s.active ? '' : ' · not called'}${s.setup_replied_at ? '' : s.setup_texted_at ? ' · waiting for SNOW' : ' · <span class="warn">not set up</span>'}</span></span>
             <a class="tel" href="tel:${esc(s.phone)}" aria-label="Call ${esc(s.name)}">☎</a><button class="edit" data-edit="${s.id}" aria-label="Edit ${esc(s.name)}">✎</button></div>`).join('') || '<div class="small mut" style="padding:4px 2px">Nobody yet.</div>'}</div>`;
       }).join('')}
-      <button class="btn y big" data-edit="new">+ Add someone</button>`;
+      <button class="btn y big" data-edit="new">+ Add someone</button>
+      ${reportCard()}`;
+  }
+  // ---------- the morning report (who came in), texted at a set time ----------
+  let report = null;
+  function reportCard() {
+    if (!report) { api('/snow/report').then((r) => { report = r; if (view === 'crews') render(); }).catch(() => {}); return ''; }
+    const can = me?.can?.dispatch;
+    const crews = Object.entries(data.crews);
+    const toNames = report.to.map((p) => data.shovelers.find((s) => s.phone === p)?.name || pretty(p)).join(', ');
+    if (!can) {
+      return `<div class="card"><div class="lbl">Morning report</div><div class="small">${report.to.length ? `At <b>${esc(shortHm(report.time))}</b>, ${esc(toNames)} is texted who came in (${report.crews.map((k) => esc(crewName(k).toLowerCase())).join(', ')}).` : 'Not set up.'}</div></div>`;
+    }
+    return `<form class="card" id="rp"><div class="lbl">Morning report: who came in</div>
+      <div class="small mut">Texted once a day after a call-out: who came in, who said yes but isn't marked, who didn't come, who missed the call.</div>
+      <label class="field">Send it at<input type="time" name="time" value="${esc(report.time)}"></label>
+      <label class="field">To (cell numbers, comma between)<input name="to" inputmode="tel" value="${esc(report.to.map(pretty).join(', '))}" placeholder="e.g. 705-773-2552"></label>
+      <div class="field">For these crews<div class="seg wrap">${crews.map(([k, c]) => `<label class="chip ${report.crews.includes(k) ? 'on' : ''}"><input type="checkbox" name="crews" value="${k}" ${report.crews.includes(k) ? 'checked' : ''} hidden> ${esc(c.name)}</label>`).join('')}</div></div>
+      <div class="grid2"><button class="btn y" type="submit">Save</button><button class="btn" type="button" data-report-send>Send it now</button></div></form>`;
   }
   function personForm(id) {
     const s = id === 'new' ? null : data.shovelers.find((x) => x.id === Number(id));
@@ -321,22 +339,12 @@
   async function loadHistory() { const r = histRange(); hist.data = await api(`/snow/history?from=${r.from}&to=${r.to}`); }
   function historyView() {
     const r = histRange();
-    const h = hist.data;
-    if (!h) { loadHistory().then(render).catch((err) => toast(err.message)); }
-    return `<div class="seg">${[['season', 'This winter'], ['30', 'Last 30 days'], ['7', 'Last 7 days']].map(([k, l]) => `<button class="chip ${hist.range === k ? 'on' : ''}" data-range="${k}">${l}</button>`).join('')}</div>
-      ${!h ? '<p class="sa-loading">Loading…</p>' : `
-      <div class="grp">People · ${h.people.length}</div>
-      <div class="rows">${h.people.map((p) => `<div class="hp"><div class="top"><b>${esc(p.name)}</b><span class="tiny mut">${esc(p.crew_name)}</span></div>
-        <div class="stats"><span>Called ${p.called}</span><span class="${p.said_yes ? 'good' : ''}">Yes ${p.said_yes}</span><span>No ${p.said_no}</span>
-          <span class="${p.missed ? 'bad' : ''}">Missed ${p.missed}</span><span class="${p.came_in ? 'good' : ''}">Came in ${p.came_in}</span>
-          <span class="${p.no_show ? 'bad' : ''}">No-show ${p.no_show}${p.yes_no_show ? ` (${p.yes_no_show} after yes)` : ''}</span></div></div>`).join('') || '<div class="empty">Nobody called in these dates.</div>'}</div>
-      <div class="grp">Call-outs · ${h.calls.length}</div>
-      <div class="rows">${h.calls.map((c) => `<button class="row" data-hcall="${c.id}"><span><b>${esc(dayWord(c.day))} · ${CREW_IC[c.crew] || ''} ${esc(c.crew_name)}</b>
-          <span class="sub">Start ${esc(shortHm(c.start_time))} · ${c.counts.coming || 0} yes · ${(c.counts.no_answer || 0) + (c.counts.failed || 0)} missed · ${c.counts.came_in || 0} came in</span></span>
-          <span class="st">${hist.open === c.id ? '▴' : '▾'}</span></button>
-          ${hist.open === c.id ? `<div class="rows">${c.people.filter((p) => p.status !== 'cancelled').map((p) => `<button class="row" data-person="${p.id}" data-call="${c.id}"><span><b>${esc(p.name)}</b>${cameLine(p, false)}</span>
-            <span class="st ${STATUS[p.status]?.[1] || ''}">${STATUS[p.status]?.[0] || ''}</span></button>`).join('')}</div>` : ''}`).join('') || '<div class="empty">No call-outs in these dates.</div>'}</div>
-      <a class="btn big" style="text-align:center;text-decoration:none" href="/api/snow/history.csv?from=${r.from}&to=${r.to}" download>⬇ Download for Excel</a>`}`;
+    if (!hist.data) loadHistory().then(render).catch((err) => toast(err.message));
+    return `<div class="card">${window.SNOW_HISTORY.render(hist.data, hist, {
+      personAttrs: (p, c) => `data-person="${p.id}" data-call="${c.id}"`,
+      hint: 'Tap a name to mark whether they came in.',
+      csv: `/api/snow/history.csv?from=${r.from}&to=${r.to}`,
+    })}</div>`;
   }
 
   // ---------- sheet ----------
@@ -381,13 +389,19 @@
         if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to remove'; return; }
         await api(`/snow/shovelers/${d.remove}/remove`, { method: 'POST' }); closeSheet(); toast('Removed'); await load(); return render();
       }
+      if (d.reportSend !== undefined) {
+        const out = await api('/snow/report/send', { method: 'POST' });
+        toast(out.sent ? `Sent to ${out.sent}` : (out.reason || 'Nothing to send')); return;
+      }
       if (d.setup !== undefined) {
         const ids = data.shovelers.filter((s) => s.active && !s.setup_texted_at).map((s) => s.id);
         const out = await api('/snow/setup-text', { body: { ids } });
         toast(`Setup text sent to ${out.results.filter((r) => r.ok).length}`); await load(); return render();
       }
-      if (d.range) { hist.range = d.range; hist.data = null; return render(); }
-      if (d.hcall) { const id = Number(d.hcall); hist.open = hist.open === id ? null : id; return render(); }
+      if (d.shRange) { hist.range = d.shRange; hist.data = null; return render(); }
+      if (d.shMode) { hist.mode = d.shMode; return render(); }
+      if (d.shCrew) { hist.crew = d.shCrew; return render(); }
+      if (d.shOpen) { const id = Number(d.shOpen); hist.open = hist.open === id ? null : id; return render(); }
     } catch (err) { toast(err.message); }
   });
   document.addEventListener('input', (e) => {
@@ -396,7 +410,19 @@
     else if (id === 'f-notify') form.notify = e.target.value; else return;
     const says = $('#f-says'); if (says) says.innerHTML = `<b>They'll hear:</b> “${esc(callWords())}”`;
   });
-  document.addEventListener('change', (e) => { if (e.target.id === 'f-now') { form.now = e.target.checked; render(); } });
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'f-now') { form.now = e.target.checked; render(); }
+    if (e.target.name === 'crews' && e.target.closest('#rp')) e.target.closest('label').classList.toggle('on', e.target.checked);
+  });
+  document.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'rp') return;
+    e.preventDefault();
+    const f = e.target.elements;
+    try {
+      report = await api('/snow/report', { body: { time: f.time.value, to: f.to.value, crews: [...e.target.querySelectorAll('[name=crews]:checked')].map((x) => x.value) } });
+      toast('Morning report saved'); render();
+    } catch (err) { toast(err.message); }
+  });
 
   // ---------- menu ----------
   $('#sa-menu').addEventListener('click', () => {
@@ -425,7 +451,7 @@
     const x = '<button class="x" data-install-hide aria-label="Hide">✕</button>';
     box.innerHTML = isIOS
       ? `<div>📲 <b>Install:</b> in Safari tap <b>Share</b> ⬆︎ then <b>Add to Home Screen</b>.</div>${x}`
-      : deferred ? `<div>📲 <b>Install Snow Call</b> on this phone: its own icon, full screen.</div>${x}<button class="btn y" data-install>Install</button>`
+      : deferred ? `<div>📲 <b>Install the Adams Bros app</b> on this phone: its own icon, full screen.</div>${x}<button class="btn y" data-install>Install</button>`
       : `<div>📲 <b>Install:</b> in Chrome tap <b>⋮</b> then <b>Install app</b> (or <b>Add to Home screen</b>).</div>${x}`;
     box.hidden = false;
     if (force) { closeSheet(); window.scrollTo(0, 0); }
@@ -444,6 +470,6 @@
     // Keep the live board fresh: every 8 s while a call-out runs, and whenever the app comes back to the front.
     setInterval(async () => { if (!document.hidden && running().length && $('#sa-sheet').hidden) { try { await load(); if (view !== 'call') render(); } catch { /* next time */ } } }, 8000);
     document.addEventListener('visibilitychange', async () => { if (!document.hidden) { try { await load(); render(); } catch { /* */ } } });
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/snow-sw.js', { scope: '/snow-app' }).catch(() => {});
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
   })();
 })();

@@ -7,9 +7,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Quantico:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/snow-history.css">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="/brand/favicon-64.png">
-  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/app.webmanifest">
+  <meta name="theme-color" content="#111111">
+  <!-- iPhone: opens full screen from the Home Screen, with its own icon and name -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Adams Bros">
+  <link rel="apple-touch-icon" href="/brand/app-apple-180.png">
 </head>
 <body>
   <header class="topbar">
@@ -31,6 +39,7 @@
     <span id="test-mode" class="test-mode hidden" title="Twilio isn't set up yet. Texts are printed in the server log, not sent.">TEST MODE – texts not sent</span>
     <button type="button" class="help-link vid-btn" data-video="" title="Short how-to videos">▶ Videos</button>
     <a class="help-link" href="/guide.html" target="_blank" rel="noopener" title="How the app works">Guide</a>
+    <button type="button" class="help-link hidden" id="install-app" title="Put this app on your phone's Home Screen">📲 Install app</button>
     <span class="user"><span class="avatar" id="user-initial"></span><span id="user-name"></span></span>
     <button id="logout" class="link">Log out</button>
   </header>
@@ -695,6 +704,7 @@
   <script src="/repeat-ui.js"></script>
   <script src="/routes-ui.js"></script>
   <script src="/gdrive-ui.js"></script>
+  <script src="/snow-history.js"></script>
   <script src="/snow-ui.js"></script>
   <script src="/videos/list.js"></script>
   <script src="/videos/player.js"></script>

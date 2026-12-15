@@ -11,7 +11,7 @@
   let timer = null;
   let editing = null; // shoveler id being edited, or 'new'
   const form = { pick: new Set(), need: null, crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', notify: '', confirm: false };
-  const hist = { open: false, range: 'season', from: '', to: '', data: null, openCall: null };
+  const hist = { shown: false, range: 'season', mode: 'day', crew: 'all', data: null, open: null };
   const CREW_ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄' };
   const crewName = (k) => data.crews?.[k]?.name || 'Shovellers';
 
@@ -76,7 +76,7 @@
       if (free) { form.crew = free; form.pick = new Set(); form.time = data.crews[free].start; form.day = nextDay(form.time); }
     }
     if (!form.day) { form.day = nextDay(form.time); form.place = data.place || 'the yard, 116 William St'; form.notify = (data.notify || []).map(prettyPhone).join(', '); }
-    if (hist.open && hist.data) await loadHistory();
+    if (hist.shown && hist.data) await loadHistory();
     render();
   }
   /** When someone will be phoned for a start at `start`: their set call time, or their call-ahead time before it. */
@@ -95,12 +95,15 @@
   function render() {
     const keep = document.activeElement?.id;
     const runningCrews = new Set((data.running || []).map((c) => c.crew));
+    const phone = window.matchMedia('(max-width: 760px)').matches;
     root.innerHTML = `<div class="snow-page">
+      ${phone ? '<a class="sn-card sn-phonelink" href="/snow-app">📱 <span><b>Open the phone Snow Call</b><span class="small">Big buttons, made for this screen</span></span><span aria-hidden="true">›</span></a>' : ''}
       ${(data.running || []).map(live).join('')}
       ${(data.lasts || []).filter((c) => !runningCrews.has(c.crew)).map(results).join('')}
       ${starter()}
       ${people()}
       ${historyBox()}
+      ${A.state.can?.dispatch ? reportBox() : ''}
       <div class="sn-card sn-appnote"><span aria-hidden="true">📱</span><div><b>Snow Call phone app</b><div class="small">For the overnight person: open <b>${esc(location.origin)}/snow-app</b> on their phone, log in, and install it
         (iPhone: Share → Add to Home Screen. Android: ⋮ → Install app). <a href="/snow-app">Open it here</a></div></div></div>
       ${A.state.can?.dispatch ? voiceBox() : ''}
@@ -278,49 +281,42 @@
 
   // ---------- history: who picked up, who missed the call, who came in ----------
   function histRange() {
-    const today = todayYmd();
-    if (hist.range === '30') { const d = localNow(); d.setDate(d.getDate() - 30); return { from: ymdOf(d), to: tomorrowYmd() }; }
-    if (hist.range === 'custom' && hist.from && hist.to) return { from: hist.from, to: hist.to };
+    const to = tomorrowYmd(); // tonight's call-out for tomorrow morning counts too
+    const back = (n) => { const d = localNow(); d.setDate(d.getDate() - n); return ymdOf(d); };
+    if (hist.range === '30') return { from: back(30), to };
+    if (hist.range === '7') return { from: back(7), to };
     const n = localNow(); // this winter: from October 1
     const y = n.getMonth() >= 9 ? n.getFullYear() : n.getFullYear() - 1;
-    return { from: `${y}-10-01`, to: tomorrowYmd() }; // tonight's call-out for tomorrow morning counts too
+    return { from: `${y}-10-01`, to };
   }
+
   async function loadHistory() {
     const r = histRange();
     hist.data = await api(`/snow/history?from=${r.from}&to=${r.to}`);
   }
-  function historyBox() {
-    const h = hist.data;
-    const r = histRange();
-    const ANSWER = { coming: '✅ Yes', not_coming: '❌ No', no_answer: '📵 Missed', failed: '📵 Missed', cancelled: 'Not called', waiting: '⏳ Waiting', calling: '📞 Calling', no_answer_retry: '⏳ Calling again', reserve: 'Standby (not called)', not_needed: '💤 Not needed' };
-    const cameText = (p) => (p.came_in === 1 || p.came_in === true ? '✅ Came in' : p.came_in === 0 || p.came_in === false ? '🚫 No' : '<span class="muted">not marked</span>');
-    const body = !h ? '<p class="muted">Loading…</p>' : `
-      <div class="sn-hist-sum"><b>${h.calls.length}</b> call-out${h.calls.length === 1 ? '' : 's'} from ${esc(dayWord(h.from))} to ${esc(dayWord(h.to))}</div>
-      ${h.people.length ? `<div class="table-wrap"><table class="table compact sn-hist"><thead><tr><th>Name</th><th>Crew</th><th class="c">Called</th><th class="c">Said yes</th><th class="c">Said no</th><th class="c">Missed the call</th><th class="c">Came in</th><th class="c">Didn't come</th></tr></thead>
-        <tbody>${h.people.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.crew_name)}</td><td class="c">${p.called}</td><td class="c">${p.said_yes}</td><td class="c">${p.said_no}</td>
-          <td class="c ${p.missed ? 'warn' : ''}">${p.missed}</td><td class="c">${p.came_in}</td><td class="c ${p.no_show ? 'warn' : ''}">${p.no_show}${p.yes_no_show ? ` <span class="muted small">(${p.yes_no_show} after saying yes)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
-      <h4>Each call-out</h4>
-      <ul class="sn-hist-calls">${h.calls.map((c) => {
-        const open = hist.openCall === c.id;
-        const missed = (c.counts.no_answer || 0) + (c.counts.failed || 0);
-        return `<li><button type="button" class="sn-hist-row" data-hist-call="${c.id}" aria-expanded="${open}">
-            <b>${esc(dayWord(c.day))}</b><span>${CREW_ICON[c.crew] || ''} ${esc(c.crew_name)} · start ${esc(sayHm(c.start_time))}${c.status === 'cancelled' ? ' · cancelled' : c.status === 'running' ? ' · running' : ''}</span>
-            <span class="sn-hist-n">${c.counts.coming || 0} yes · ${c.counts.not_coming || 0} no · ${missed} missed · <b>${c.counts.came_in || 0} came in</b></span></button>
-          ${open ? `<table class="table compact"><thead><tr><th>Name</th><th>Answer</th><th class="c">Calls</th><th>Came in</th><th></th></tr></thead><tbody>
-            ${c.people.map((p) => `<tr><td>${esc(p.name)}</td><td>${ANSWER[p.status] || esc(p.status)}${p.via && ['coming', 'not_coming'].includes(p.status) ? ` <span class="muted small">by ${esc(p.via)}</span>` : ''}</td>
-              <td class="c">${p.attempts}</td><td>${cameText(p)}${p.came_in_by ? ` <span class="muted small">· ${esc(p.came_in_by)}</span>` : ''}</td>
-              <td>${p.status === 'cancelled' ? '' : `<button class="btn tiny" data-snow="came_in" data-id="${p.id}">Came in</button><button class="btn tiny" data-snow="no_show" data-id="${p.id}">Didn't</button>`}</td></tr>`).join('')}
-            </tbody></table>` : ''}</li>`;
-      }).join('') || '<li class="muted">No call-outs in these dates.</li>'}</ul>`;
-    return `<details class="sn-card sn-history" id="sn-history" ${hist.open ? 'open' : ''}><summary><h3>History: who answered and who came in</h3></summary>
-      <div class="sn-chips small">
-        ${[['season', 'This winter'], ['30', 'Last 30 days'], ['custom', 'Pick dates']].map(([k, l]) => `<button type="button" class="sn-chip ${hist.range === k ? 'on' : ''}" data-hist-range="${k}">${l}</button>`).join('')}
-        ${hist.range === 'custom' ? `<label class="sn-chip other">From <input type="date" id="sn-hist-from" value="${esc(hist.from || r.from)}"></label><label class="sn-chip other">To <input type="date" id="sn-hist-to" value="${esc(hist.to || r.to)}"></label>` : ''}
-        <a class="btn tiny" href="/api/snow/history.csv?from=${r.from}&to=${r.to}" download>⬇ Spreadsheet</a>
-      </div>
-      ${body}
-    </details>`;
+  // The morning report: who came in, texted at a set time (Setup is here, dispatchers and admins only).
+  let report = null;
+  function reportBox() {
+    if (!report) { api('/snow/report').then((r) => { report = r; render(); }).catch(() => {}); return ''; }
+    return `<details class="sn-card"><summary><h3>Morning report: ${report.to.length ? `texted at ${esc(sayHm(report.time))} to ${esc(report.to.map(prettyPhone).join(', '))}` : 'not set up'}</h3></summary>
+      <form class="inline-form sn-report">
+        <p class="small muted" style="width:100%;margin:0">Once a day after a call-out: who came in, who said yes but isn't marked, who didn't come, and who missed the call.</p>
+        <label>Send at <input type="time" name="time" value="${esc(report.time)}"></label>
+        <label>To <input name="to" value="${esc(report.to.map(prettyPhone).join(', '))}" placeholder="Cell numbers, comma between"></label>
+        ${Object.entries(data.crews || {}).map(([k, c]) => `<label class="check"><input type="checkbox" name="crews" value="${k}" ${report.crews.includes(k) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}
+        <button class="btn primary" type="submit">Save</button> <button class="btn" type="button" data-snow="report-send">Send it now</button>
+      </form></details>`;
   }
+  function historyBox() {
+    const r = histRange();
+    const body = window.SNOW_HISTORY ? window.SNOW_HISTORY.render(hist.data, hist, {
+      personAttrs: (p, c) => `data-sh-mark="${p.id}" data-sh-call="${c.id}" title="Click to mark whether they came in"`,
+      hint: 'Click a name to mark whether they came in.',
+      csv: `/api/snow/history.csv?from=${r.from}&to=${r.to}`,
+    }) : '';
+    return `<details class="sn-card sn-history" id="sn-history" ${hist.shown ? 'open' : ''}><summary><h3>History: who answered and who came in</h3></summary>${body}</details>`;
+  }
+
 
   let voices = null;
   function voiceBox() {
@@ -358,10 +354,23 @@
     if (day) { form.day = day.dataset.day; form.dayTouched = true; return startUpdate(); }
     const cr = t.closest('[data-crew]');
     if (cr) { form.crew = cr.dataset.crew; form.crewTouched = true; form.pick = new Set(); form.need = null; form.time = data.crews?.[form.crew]?.start || form.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
-    const hr = t.closest('[data-hist-range]');
-    if (hr) { hist.range = hr.dataset.histRange; hist.data = null; render(); await loadHistory().catch((err) => toast(err.message)); return render(); }
-    const hc = t.closest('[data-hist-call]');
-    if (hc) { const id = Number(hc.dataset.histCall); hist.openCall = hist.openCall === id ? null : id; return render(); }
+    const sh = t.closest('[data-sh-range],[data-sh-mode],[data-sh-crew],[data-sh-open]');
+    if (sh) {
+      const d = sh.dataset;
+      if (d.shRange) { hist.range = d.shRange; hist.data = null; render(); await loadHistory().catch((err) => toast(err.message)); return render(); }
+      if (d.shMode) hist.mode = d.shMode;
+      if (d.shCrew) hist.crew = d.shCrew;
+      if (d.shOpen) { const id = Number(d.shOpen); hist.open = hist.open === id ? null : id; }
+      return render();
+    }
+    const mk = t.closest('[data-sh-mark]');
+    if (mk) { return markMenu(mk); }
+    const mm = t.closest('[data-mark-act]');
+    if (mm) {
+      try { await api(`/snow/people/${mm.dataset.id}`, { method: 'POST', body: { action: mm.dataset.markAct } }); document.querySelector('.sn-markmenu')?.remove(); await loadHistory(); await load(); }
+      catch (err) { toast(err.message); }
+      return;
+    }
     const nd = t.closest('[data-need]');
     if (nd) { form.need = Number(nd.dataset.need); return startUpdate(); }
     const pk = t.closest('[data-pick]');
@@ -400,6 +409,9 @@
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to cancel'; return; }
         await api(`/snow/${b.dataset.call}/cancel`, { method: 'POST' });
         toast("Call-out cancelled. Anyone not yet called won't be.");
+      } else if (act === 'report-send') {
+        const out = await api('/snow/report/send', { method: 'POST' });
+        return toast(out.sent ? `Sent to ${out.sent}` : (out.reason || 'Nothing to send'));
       } else if (act === 'remove') {
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
         await api(`/snow/shovelers/${b.dataset.id}/remove`, { method: 'POST' });
@@ -438,11 +450,6 @@
     if (t.id === 'sn-now') { form.mode = t.checked ? 'now' : 'ahead'; return startUpdate(); }
     if (t.id === 'sn-time' && t.value) { form.time = t.value; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
     if (t.id === 'sn-day' && t.value) { form.day = t.value; form.dayTouched = true; return startUpdate(); }
-    if ((t.id === 'sn-hist-from' || t.id === 'sn-hist-to') && t.value) {
-      hist[t.id === 'sn-hist-from' ? 'from' : 'to'] = t.value;
-      try { await loadHistory(); render(); } catch (err) { toast(err.message); }
-      return;
-    }
     if (t.name === 'sn-voice') {
       try { data.voice = { ...data.voice, ...(await api('/snow/voice', { method: 'POST', body: { voice_id: t.value, name: t.dataset.name } })) }; toast(`Voice: ${t.dataset.name}`); render(); }
       catch (err) { toast(err.message); }
@@ -455,6 +462,15 @@
     if (t.id === 'sn-note') { form.note = t.value; refreshSays(); }
     if (t.id === 'sn-script') { form.script = t.value; refreshSays(); }
     if (t.id === 'sn-notify') form.notify = t.value;
+  });
+  document.addEventListener('submit', async (e) => {
+    if (!root || !root.contains(e.target) || !e.target.matches('.sn-report')) return;
+    e.preventDefault();
+    const f = e.target.elements;
+    try {
+      report = await api('/snow/report', { method: 'POST', body: { time: f.time.value, to: f.to.value, crews: [...e.target.querySelectorAll('[name=crews]:checked')].map((x) => x.value) } });
+      toast('Morning report saved'); render();
+    } catch (err) { toast(err.message); }
   });
   document.addEventListener('submit', async (e) => {
     if (!root || !root.contains(e.target) || !e.target.matches('.snow-shoveler')) return;
@@ -472,9 +488,19 @@
   // Opening the history loads it (and keeps it open when the page refreshes itself).
   document.addEventListener('toggle', async (e) => {
     if (e.target.id !== 'sn-history') return;
-    hist.open = e.target.open;
-    if (hist.open && !hist.data) { try { await loadHistory(); render(); } catch (err) { toast(err.message); } }
+    hist.shown = e.target.open;
+    if (hist.shown && !hist.data) { try { await loadHistory(); render(); } catch (err) { toast(err.message); } }
   }, true);
+  /** A small menu by a name in the history: Came in / Didn't / Clear. */
+  function markMenu(el) {
+    document.querySelector('.sn-markmenu')?.remove();
+    const id = el.dataset.shMark;
+    const m = document.createElement('div');
+    m.className = 'sn-markmenu';
+    m.innerHTML = `<b>${esc(el.textContent)}</b><button class="btn tiny" data-mark-act="came_in" data-id="${id}">✓ Came in</button>`
+      + `<button class="btn tiny" data-mark-act="no_show" data-id="${id}">✗ Didn't</button><button class="btn tiny" data-mark-act="unmark" data-id="${id}">Clear</button>`;
+    el.after(m);
+  }
 
   window.SNOW_UI = { mount };
 })();

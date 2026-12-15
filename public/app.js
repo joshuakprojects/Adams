@@ -1967,3 +1967,20 @@
     }, 15000);
   })();
 })();
+
+// ---------- the installable app: "Install app" on phones and tablets, and a page for no signal ----------
+(() => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  const btn = document.getElementById('install-app');
+  if (!btn) return;
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; btn.classList.remove('hidden'); });
+  if (!standalone && window.matchMedia('(pointer: coarse)').matches) btn.classList.remove('hidden');
+  btn.addEventListener('click', async () => {
+    if (deferred) { deferred.prompt(); deferred = null; return; }
+    alert(isIOS ? 'To install: in Safari, tap Share (the square with the arrow), then "Add to Home Screen", then Add.'
+      : 'To install: in Chrome, tap the ⋮ menu at the top right, then "Install app" (or "Add to Home screen").');
+  });
+})();

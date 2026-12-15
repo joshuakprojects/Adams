@@ -144,3 +144,4 @@ details.more summary::after { content: '▾'; margin-left: auto; color: var(--mu
   .st.wait { background: #1e2733; color: #b8c7d9; } .st.ring { background: #3a3410; color: #ffe16b; } .st.zz { background: #2a2a26; color: #aaa; } .stats span { background: #2a2a26; }
   .edit { background: #2a2a26; } .linkbtn { color: #8ab4ff; }
 }
+.seg.wrap { flex-wrap: wrap; overflow: visible; }

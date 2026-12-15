@@ -83,10 +83,10 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   // How-to videos (made from the demo data) and their page: open to anyone with the link, e.g. drivers.
   app.use('/videos', (req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex'); next(); },
     express.static(path.join(pub, 'videos'), { maxAge: '1d', index: 'index.html', fallthrough: false }));
-  // The Snow Call phone app: install files are public (phones fetch them without the login cookie).
-  app.get('/snow-app.webmanifest', (_req, res) => res.type('application/manifest+json').sendFile(path.join(pub, 'snow-app.webmanifest'), { maxAge: '1h' }));
-  app.get('/snow-sw.js', (_req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(pub, 'snow-sw.js')));
-  app.get('/snow-offline.html', (_req, res) => res.sendFile(path.join(pub, 'snow-offline.html')));
+  // The installable app (phones and computers): install files are public (phones fetch them without the login cookie).
+  app.get('/app.webmanifest', (_req, res) => res.type('application/manifest+json').sendFile(path.join(pub, 'app.webmanifest'), { maxAge: '1h' }));
+  app.get(['/sw.js', '/snow-sw.js'], (_req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(pub, 'sw.js')));
+  app.get('/offline.html', (_req, res) => res.sendFile(path.join(pub, 'offline.html')));
   app.get('/favicon.ico', (_req, res) => res.sendFile(path.join(pub, 'brand', 'favicon.ico'), { maxAge: '7d' }));
   app.get('/healthz', (_req, res) => res.json({ ok: true, db: db.kind }));
 
@@ -632,6 +632,10 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   api.post('/snow/people/:id', needSnow, json((req) => snow.act(req.params.id, String(req.body?.action || ''), req.user.name || req.user.email)));
   // History: who picked up, who missed the call, who came in. ?from=&to= (YYYY-MM-DD), optional &crew=.
   const snowRange = (req) => ({ from: String(req.query.from || ''), to: String(req.query.to || ''), crew: req.query.crew ? String(req.query.crew) : null });
+  // The morning report (who came in), texted at a set time. Dispatch sets who gets it.
+  api.get('/snow/report', needSnow, json(() => snow.reportSettings()));
+  api.post('/snow/report', need('dispatcher'), json((req) => snow.saveReportSettings(req.body || {})));
+  api.post('/snow/report/send', need('dispatcher'), json(() => snow.sendReport()));
   api.get('/snow/history', needSnow, json((req) => snow.history(snowRange(req))));
   api.get('/snow/history.csv', needSnow, h(async (req, res) => {
     const r = snowRange(req);
@@ -849,6 +853,10 @@ async function main() {
     alerts.heartbeat().catch(() => {});
     // Snow call-outs: phone whoever is due (asks the database nothing when no call-out is running).
     snow.tick().catch((err) => { console.error('Snow call failed:', err); alerts.notify('task', `The snow call could not phone everyone: ${err.message}`); });
+    // The snow morning report (who came in), at its set time.
+    snow.runReport()
+      .then((out) => out && console.log(`Snow morning report texted to ${out.sent} number(s)`))
+      .catch((err) => { console.error('Snow morning report failed:', err); alerts.notify('task', `The snow morning report did not go out: ${err.message}`); });
     // Repeating work orders: make the next two weeks' visits, once a day.
     recurring.runScheduled()
       .then((made) => made?.length && console.log(`Repeat visits made: ${made.map((id) => '#' + id).join(', ')}`))

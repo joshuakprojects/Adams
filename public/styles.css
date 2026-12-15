@@ -1288,3 +1288,8 @@ body.snow-only .vid-btn { display: inline-block !important; }
 .sn-big b small { font-size: .55em; opacity: .75; }
 .sn-appnote { display: flex; gap: 12px; align-items: flex-start; grid-template-columns: none; font-size: 15px; }
 .sn-appnote > :first-child { font-size: 28px; }
+.sn-markmenu { display: inline-flex; gap: 6px; align-items: center; background: #111; color: #fff; border-radius: 12px; padding: 6px 8px; margin: 2px 0; }
+.sn-markmenu b { font-size: 13px; margin-right: 2px; } .sn-markmenu .btn { background: #fff; }
+.sn-phonelink { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; background: #111; color: #fff; border-color: #111; font-size: 26px; }
+.sn-phonelink > span:nth-child(2) { flex: 1; font-size: 16px; display: grid; } .sn-phonelink .small { color: #ccc; }
+#install-app { background: #ffd101; color: #111; border-color: #ffd101; font-weight: 700; }
