@@ -494,6 +494,15 @@ function createSnow(db, {
         people.set(key, t);
       }
     }
+    // Everyone on the crews, even if they haven't been called yet in these dates.
+    for (const s of await listShovelers({ crew })) {
+      const key = `id${s.id}`;
+      if (!people.has(key)) {
+        const k = crewOf(s.crew);
+        people.set(key, { key, name: s.name, crew: k, crew_name: CREWS[k].name, called: 0, said_yes: 0, said_no: 0, missed: 0, came_in: 0, no_show: 0,
+          yes_no_show: 0, last_no_show: null, last_missed: null, log: [] });
+      }
+    }
     // Streaks, for the leaderboard. Answered: picked up and said yes or no (a missed call ends it).
     // Came in: came in when called. Calls still running, or where they weren't needed, don't count either way.
     for (const t of people.values()) {
