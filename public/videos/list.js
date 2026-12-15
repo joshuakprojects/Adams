@@ -8,7 +8,7 @@ window.AB_VIDEOS = [
   { slug: 'route', title: 'Plan the septic route', who: 'Dispatch', secs: 34, pages: ['board'] },
   { slug: 'our-sites', title: 'Our sites: hand out trucks and machines', who: 'Dispatch & office', secs: 46, pages: ['sites', 'reception'] },
   { slug: 'driver', title: 'For drivers: your text and your job page', who: 'Drivers', secs: 35, pages: ['driver'], phone: true },
-  { slug: 'snow-boss', title: 'Snow call, start to finish (for the boss)', who: 'Boss & overnight', secs: 120, pages: ['snow'], phone: true, ratio: '390 / 844' },
+  { slug: 'snow-boss', title: 'Snow Call, step by step', who: 'Boss & overnight', secs: 225, pages: ['snow'], phone: true, ratio: '390 / 844' },
   { slug: 'snow-call', title: 'Start a snow call', who: 'Overnight', secs: 59, pages: ['snow'] },
   { slug: 'shovelers', title: 'Add shovelers and send the setup text', who: 'Overnight', secs: 40, pages: ['snow'] },
 ];
