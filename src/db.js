@@ -442,6 +442,61 @@ CREATE TABLE IF NOT EXISTS distances (
   meters INTEGER NOT NULL,
   at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Sign-offs: PDFs (e.g. company policies) sent to people to read and sign. One sign-off can hold several PDFs,
+-- signed once for all of them; each person gets their own link (token).
+CREATE TABLE IF NOT EXISTS sign_docs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_by_email TEXT NOT NULL DEFAULT '',
+  archived_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sign_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  doc_id INTEGER NOT NULL REFERENCES sign_docs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  pages INTEGER NOT NULL DEFAULT 0,
+  sha256 TEXT NOT NULL,
+  data BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS sign_files_doc ON sign_files(doc_id);
+-- One per person. viewed: JSON {file_id: first time opened}. signature: PNG of the drawn signature.
+CREATE TABLE IF NOT EXISTS sign_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  doc_id INTEGER NOT NULL REFERENCES sign_docs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL UNIQUE,
+  sent_at TEXT,
+  sent_via TEXT NOT NULL DEFAULT '',
+  send_error TEXT NOT NULL DEFAULT '',
+  opened_at TEXT,
+  viewed TEXT NOT NULL DEFAULT '{}',
+  signed_at TEXT,
+  signed_name TEXT NOT NULL DEFAULT '',
+  signature BLOB,
+  ip TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  cancelled_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS sign_requests_doc ON sign_requests(doc_id);
+-- The people sign-offs usually go to (employees): imported from a spreadsheet or added by hand.
+CREATE TABLE IF NOT EXISTS sign_contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  grp TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 // Columns added after the first version. Added to existing databases on start-up.

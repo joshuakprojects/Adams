@@ -15,7 +15,9 @@ const FORMAT = 'adams-dispatch-backup';
 const TABLES = ['users', 'trucks', 'drivers', 'customers', 'jobs', 'assignments', 'messages', 'tickets',
   'lineup_sends', 'settings', 'requests', 'job_history', 'price_items', 'price_changes', 'job_lines', 'faq', 'qbo_sync', 'quotes', 'boss_notes',
   'site_heads', 'sites', 'equipment', 'site_days', 'job_equipment', 'equipment_moves', 'job_series',
-  'shovelers', 'snow_calls', 'snow_call_people'];
+  'shovelers', 'snow_calls', 'snow_call_people', 'sign_docs', 'sign_files', 'sign_requests', 'sign_contacts'];
+// Files kept inside these tables (the signed PDFs and signatures) go into the backup, as base64.
+const KEEP_BLOBS = new Set(['sign_files', 'sign_requests']);
 // Tables without an "id" counter (PostgreSQL counters are reset after a restore).
 const NO_ID = new Set(['settings', 'qbo_sync']);
 const KEEP_DAYS = 30;
@@ -126,7 +128,8 @@ async function dump(db) {
     let rows = await db.all(`SELECT * FROM ${t} ORDER BY 1`);
     if (t === 'tickets') rows = rows.map(({ data, ...rest }) => rest); // photos go up separately
     if (t === 'settings') rows = rows.filter((r) => !String(r.key).startsWith('qbo_tokens') && r.key !== 'qbo_oauth_state'); // no sign-ins in backups
-    tables[t] = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Buffer.isBuffer(v) || v instanceof Uint8Array ? null : v])));
+    tables[t] = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Buffer.isBuffer(v) || v instanceof Uint8Array
+      ? (KEEP_BLOBS.has(t) ? { b64: Buffer.from(v).toString('base64') } : null) : v])));
   }
   return { format: FORMAT, version: 1, created_at: new Date().toISOString(), db_kind: db.kind, tables };
 }
@@ -160,7 +163,7 @@ async function restoreSites(db, backup) {
       for (const row of rows) {
         const cols = Object.keys(row);
         if (!cols.length) continue;
-        await t.run(`INSERT INTO ${name} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((c) => row[c]));
+        await t.run(`INSERT INTO ${name} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((c) => (row[c] && typeof row[c] === 'object' && typeof row[c].b64 === 'string' ? Buffer.from(row[c].b64, 'base64') : row[c])));
       }
       counts[name] = rows.length;
     }
