@@ -101,6 +101,8 @@
       ${starter()}
       ${people()}
       ${historyBox()}
+      <div class="sn-card sn-appnote"><span aria-hidden="true">📱</span><div><b>Snow Call phone app</b><div class="small">For the overnight person: open <b>${esc(location.origin)}/snow-app</b> on their phone, log in, and install it
+        (iPhone: Share → Add to Home Screen. Android: ⋮ → Install app). <a href="/snow-app">Open it here</a></div></div></div>
       ${A.state.can?.dispatch ? voiceBox() : ''}
     </div>`;
     if (keep) document.getElementById(keep)?.focus();
@@ -277,11 +279,11 @@
   // ---------- history: who picked up, who missed the call, who came in ----------
   function histRange() {
     const today = todayYmd();
-    if (hist.range === '30') { const d = localNow(); d.setDate(d.getDate() - 30); return { from: ymdOf(d), to: today }; }
+    if (hist.range === '30') { const d = localNow(); d.setDate(d.getDate() - 30); return { from: ymdOf(d), to: tomorrowYmd() }; }
     if (hist.range === 'custom' && hist.from && hist.to) return { from: hist.from, to: hist.to };
     const n = localNow(); // this winter: from October 1
     const y = n.getMonth() >= 9 ? n.getFullYear() : n.getFullYear() - 1;
-    return { from: `${y}-10-01`, to: today };
+    return { from: `${y}-10-01`, to: tomorrowYmd() }; // tonight's call-out for tomorrow morning counts too
   }
   async function loadHistory() {
     const r = histRange();

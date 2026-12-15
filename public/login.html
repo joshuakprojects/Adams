@@ -56,7 +56,9 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: f.get('email'), password: f.get('password') }),
       });
-      if (res.ok) location.href = '/';
+      // Back to where they were going (e.g. the Snow Call app), only within this site.
+      const next = new URLSearchParams(location.search).get('next') || '';
+      if (res.ok) location.href = /^\/[a-z0-9-]*$/i.test(next) ? next : '/';
       else document.getElementById('err').textContent = (await res.json()).error || 'Login failed';
     });
   </script>

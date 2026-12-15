@@ -132,6 +132,20 @@ test('the overnight snow dispatcher login: the Snow call and nothing else', asyn
   assert.equal((await api('/snow/shovelers', { name: 'Bob', phone: '705-555-0301', call_ahead_min: 60 })).status, 200);
   assert.equal((await api('/snow')).status, 200);
   assert.equal((await api('/snow')).data.shovelers.length, 1);
+
+  // The phone app: the overnight login goes straight there; its install files need no login.
+  const page = (path, withCookie = true) => fetch(base + path, { redirect: 'manual', headers: withCookie ? { cookie } : {} });
+  assert.equal((await page('/')).headers.get('location'), '/snow-app');
+  const app = await page('/snow-app');
+  assert.equal(app.status, 200);
+  assert.match(await app.text(), /rel="manifest" href="\/snow-app.webmanifest"/);
+  assert.equal((await page('/snow-app', false)).headers.get('location'), '/login?next=/snow-app');
+  const manifest = await (await page('/snow-app.webmanifest', false)).json();
+  assert.equal(manifest.start_url, '/snow-app');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.icons.some((i) => i.sizes === '512x512'));
+  assert.equal((await page('/snow-sw.js', false)).status, 200);
+  assert.equal((await page('/brand/snow-192.png', false)).status, 200);
 });
 
 test('ElevenLabs voice: the usual lines are recorded once and kept; calls then need no key', async (t) => {

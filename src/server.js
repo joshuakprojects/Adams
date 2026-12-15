@@ -83,6 +83,10 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   // How-to videos (made from the demo data) and their page: open to anyone with the link, e.g. drivers.
   app.use('/videos', (req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex'); next(); },
     express.static(path.join(pub, 'videos'), { maxAge: '1d', index: 'index.html', fallthrough: false }));
+  // The Snow Call phone app: install files are public (phones fetch them without the login cookie).
+  app.get('/snow-app.webmanifest', (_req, res) => res.type('application/manifest+json').sendFile(path.join(pub, 'snow-app.webmanifest'), { maxAge: '1h' }));
+  app.get('/snow-sw.js', (_req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(pub, 'snow-sw.js')));
+  app.get('/snow-offline.html', (_req, res) => res.sendFile(path.join(pub, 'snow-offline.html')));
   app.get('/favicon.ico', (_req, res) => res.sendFile(path.join(pub, 'brand', 'favicon.ico'), { maxAge: '7d' }));
   app.get('/healthz', (_req, res) => res.json({ ok: true, db: db.kind }));
 
@@ -596,7 +600,7 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   // ---------- snow call-outs ----------
   // The places recorded with the usual lines: "the yard" and the last place used.
   const usualPlaces = async () => [...new Set(['the yard', (await db.get('SELECT value FROM settings WHERE key = ?', 'snow_place'))?.value || ''])];
-  api.get('/snow', needSnow, json(async () => ({ running: await snow.running(), lasts: await snow.lastByCrew(), crews: require('./snow').CREWS,
+  api.get('/snow', needSnow, json(async () => ({ live: snow.live(), running: await snow.running(), lasts: await snow.lastByCrew(), crews: require('./snow').CREWS,
     current: await snow.current(), last: await snow.last(), shovelers: await snow.listShovelers({ all: true }),
     recent: await snow.recent(5), notify: JSON.parse((await db.get('SELECT value FROM settings WHERE key = ?', 'snow_notify'))?.value || '[]'),
     place: (await db.get('SELECT value FROM settings WHERE key = ?', 'snow_place'))?.value || '',
@@ -711,7 +715,12 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   }));
   app.use('/api', api);
 
-  app.get('/', auth.requireUser, (_req, res) => res.sendFile(path.join(pub, 'index.html')));
+  // The overnight snow login goes straight to the Snow Call app.
+  app.get('/', auth.requireUser, (req, res) => (req.user.role === 'snow' ? res.redirect('/snow-app') : res.sendFile(path.join(pub, 'index.html'))));
+  app.get('/snow-app', (req, res, next) => (req.user ? next() : res.redirect('/login?next=/snow-app')), (req, res) => {
+    if (!require('./roles').canSnow(req.user)) return res.redirect('/');
+    res.set('Cache-Control', 'no-cache').sendFile(path.join(pub, 'snow-app.html'));
+  });
   // Back from QuickBooks's sign-in page.
   app.get('/gdrive/callback', auth.requireUser, need('admin'), h(async (req, res) => {
     if (req.query.error) return res.redirect('/?gdrive=error&msg=' + encodeURIComponent('Google sign-in was cancelled'));

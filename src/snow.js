@@ -541,7 +541,7 @@ function createSnow(db, {
   }
 
   return { listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
-    audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice };
+    audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice, live: () => live };
 }
 
 module.exports = { createSnow, zonedTime, sayTime, SnowError, CREWS };

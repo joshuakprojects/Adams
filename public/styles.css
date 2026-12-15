@@ -1286,3 +1286,5 @@ body.snow-only .vid-btn { display: inline-block !important; }
 .sn-pick.standby { border-style: dashed; background: #fbfaf4; border-color: #d9cf9a; }
 .sn-col.nn { background: #f4f4f1; }
 .sn-big b small { font-size: .55em; opacity: .75; }
+.sn-appnote { display: flex; gap: 12px; align-items: flex-start; grid-template-columns: none; font-size: 15px; }
+.sn-appnote > :first-child { font-size: 28px; }
