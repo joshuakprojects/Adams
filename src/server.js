@@ -634,6 +634,7 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     res.set('Content-Disposition', `attachment; filename="snow-calls-${r.from}-to-${r.to}.csv"`).type('text/csv').send(await snow.historyCsv(r));
   }));
   api.post('/snow/shovelers', needSnow, json((req) => snow.saveShoveler(req.body || {})));
+  api.post('/snow/shovelers/:id/remove', needSnow, json((req) => snow.removeShoveler(req.params.id)));
 
   // ---------- route planning (Board → Plan route) ----------
   const routeTypes = (q) => String(q.types ?? 'septic').split(',').map((s) => s.trim()).filter(Boolean);

@@ -93,6 +93,16 @@ function createSnow(db, {
     return db.get('SELECT * FROM shovelers WHERE id = ?', Number(r.lastInsertRowid));
   }
 
+  /** Take someone off the list for good. Their past call-outs stay in the history (by name). */
+  async function removeShoveler(id) {
+    const s = await db.get('SELECT id FROM shovelers WHERE id = ?', Number(id));
+    if (!s) throw new SnowError('Not found', 404);
+    const busy = await db.get(`SELECT p.id FROM snow_call_people p JOIN snow_calls c ON c.id = p.call_id WHERE c.status = 'running' AND p.shoveler_id = ?`, s.id);
+    if (busy) throw new SnowError('They are in a call-out that is running: wait for it to finish');
+    await db.run('DELETE FROM shovelers WHERE id = ?', s.id);
+    return { ok: true };
+  }
+
   // ---------- starting a call-out ----------
   /** When to phone someone for a call-out starting at startAt: their set call time if they have one, else their call-ahead time. */
   function dueFor(p, day, startAt, mode) {
@@ -130,7 +140,7 @@ function createSnow(db, {
     if (Array.isArray(input.shovelers)) {
       const pick = new Set(input.shovelers.map(Number));
       people = people.filter((p) => pick.has(p.id));
-      if (!people.length) throw new SnowError('Tick at least one shoveler to call');
+      if (!people.length) throw new SnowError('Tick who to call');
     }
     const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, note, script, mode, notify, status, created_by, crew, need)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`, day, time, sqlTime(startAt), place, note, script, mode, JSON.stringify(notify), String(userName).slice(0, 80), crew,
@@ -530,7 +540,7 @@ function createSnow(db, {
       + 'Then make it a Favourite so the call rings through Do Not Disturb at night.' };
   }
 
-  return { listShovelers, saveShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
+  return { listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice };
 }
 

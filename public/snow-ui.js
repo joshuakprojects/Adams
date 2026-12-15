@@ -10,7 +10,7 @@
   let data = null;
   let timer = null;
   let editing = null; // shoveler id being edited, or 'new'
-  const form = { need: null, crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', pick: null, notify: '', confirm: false };
+  const form = { pick: new Set(), need: null, crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', notify: '', confirm: false };
   const hist = { open: false, range: 'season', from: '', to: '', data: null, openCall: null };
   const CREW_ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄' };
   const crewName = (k) => data.crews?.[k]?.name || 'Shovellers';
@@ -41,7 +41,8 @@
   const needNow = () => (form.need ?? data.crews?.[form.crew]?.need ?? 0);
   /** The people in the crew being called (ticked or not). */
   const active = () => data.shovelers.filter((s) => s.active && (s.crew || 'shovel') === form.crew);
-  const picked = () => (form.pick ? active().filter((s) => form.pick.has(s.id)) : active());
+  // Nobody is ticked to start with: the overnight person picks who to call each time.
+  const picked = () => active().filter((s) => form.pick.has(s.id));
 
   async function mount(el) {
     root = el;
@@ -72,7 +73,7 @@
     const busyCrews = new Set((data.running || []).map((c) => c.crew));
     if (busyCrews.has(form.crew) && !form.crewTouched) {
       const free = Object.keys(data.crews || {}).find((k) => !busyCrews.has(k) && data.shovelers.some((s) => s.active && s.crew === k));
-      if (free) { form.crew = free; form.pick = null; form.time = data.crews[free].start; form.day = nextDay(form.time); }
+      if (free) { form.crew = free; form.pick = new Set(); form.time = data.crews[free].start; form.day = nextDay(form.time); }
     }
     if (!form.day) { form.day = nextDay(form.time); form.place = data.place || 'the yard, 116 William St'; form.notify = (data.notify || []).map(prettyPhone).join(', '); }
     if (hist.open && hist.data) await loadHistory();
@@ -215,7 +216,7 @@
         <div class="muted small">The start time, the place and “Press 1 for yes, 2 for no” are always added, so the answers still work.</div></div></div>
       <div class="sn-step"><span class="sn-n">4</span><div class="sn-body"><div class="sn-q">Who? <span class="muted small">${chosen.length} of ${ppl.length} ·
           <button type="button" class="link" data-pick="all">all</button> · <button type="button" class="link" data-pick="none">none</button></span></div>
-        ${ppl.length ? `<div class="sn-who">${ppl.map((s) => { const on = !form.pick || form.pick.has(s.id);
+        ${ppl.length ? `<div class="sn-who">${ppl.map((s) => { const on = form.pick.has(s.id);
           const when = form.mode === 'now' ? 'right away' : whenText(dueLocal(s, start));
           const order = chosen.indexOf(s);
           const standby = on && need && order >= need;
@@ -227,7 +228,7 @@
         <div class="muted small">${need ? `Calls the first ${need} in the list. If someone says no or misses the call, the next one is called. Once ${need} say yes, nobody else is called, and anyone already phoned gets a text that they're not needed.` : `Everyone ticked is called.`}</div></div></div>
       <details class="sn-more"><summary>Text me the results</summary>
         <input class="sn-input" id="sn-notify" value="${esc(form.notify)}" placeholder="Your cell, e.g. 705-555-0100" aria-label="Text the results to"></details>
-      <div class="sn-go ${warn ? 'warn' : ''}"><div><b>Start ${esc(whenText(start))}</b> (${esc(fromNow(start))}) · First call ${form.mode === 'now' ? 'right away' : `${esc(whenText(firstCall))} (${esc(fromNow(firstCall))})`}
+      <div class="sn-go ${warn ? 'warn' : ''}"><div><b>Start ${esc(whenText(start))}</b> (${esc(fromNow(start))}) · ${!chosen.length ? '<b>Tick who to call</b>' : `First call ${form.mode === 'now' ? 'right away' : `${esc(whenText(firstCall))} (${esc(fromNow(firstCall))})`}`}
           ${warn ? `<div>⚠ ${esc(warn)}</div>` : ''}</div>
         <button class="btn primary big" id="sn-start" ${chosen.length ? '' : 'disabled'}>${form.confirm ? `Tap again to phone ${need || chosen.length}` : need ? `Call ${need} ${esc(crewName(form.crew).toLowerCase())}` : `Call the ${esc(crewName(form.crew).toLowerCase())}`}</button></div>
     </div>`;
@@ -269,7 +270,8 @@
       <label class="small">or call at <input type="time" name="call_at" value="${esc(s?.call_at || '')}" aria-label="A set time to call them"></label>
       <input name="note" placeholder="Note, e.g. Sidewalk blower" value="${esc(s?.note || '')}" maxlength="80" aria-label="Note">
       ${s ? `<label class="check"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Call them</label>` : ''}
-      <button class="btn primary" type="submit">Save</button> <button class="btn" type="button" data-snow-edit="">Cancel</button></form>`;
+      <button class="btn primary" type="submit">Save</button> <button class="btn" type="button" data-snow-edit="">Cancel</button>
+      ${s ? `<button class="btn danger tiny" type="button" data-snow="remove" data-id="${s.id}">Remove ${esc(s.name)}</button>` : ''}</form>`;
   }
 
   // ---------- history: who picked up, who missed the call, who came in ----------
@@ -353,7 +355,7 @@
     const day = t.closest('[data-day]');
     if (day) { form.day = day.dataset.day; form.dayTouched = true; return startUpdate(); }
     const cr = t.closest('[data-crew]');
-    if (cr) { form.crew = cr.dataset.crew; form.crewTouched = true; form.pick = null; form.need = null; form.time = data.crews?.[form.crew]?.start || form.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
+    if (cr) { form.crew = cr.dataset.crew; form.crewTouched = true; form.pick = new Set(); form.need = null; form.time = data.crews?.[form.crew]?.start || form.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
     const hr = t.closest('[data-hist-range]');
     if (hr) { hist.range = hr.dataset.histRange; hist.data = null; render(); await loadHistory().catch((err) => toast(err.message)); return render(); }
     const hc = t.closest('[data-hist-call]');
@@ -361,7 +363,7 @@
     const nd = t.closest('[data-need]');
     if (nd) { form.need = Number(nd.dataset.need); return startUpdate(); }
     const pk = t.closest('[data-pick]');
-    if (pk) { form.pick = pk.dataset.pick === 'all' ? null : new Set(); return startUpdate(); }
+    if (pk) { form.pick = new Set(pk.dataset.pick === 'all' ? active().map((s) => s.id) : []); return startUpdate(); }
     const ed = t.closest('[data-snow-edit]');
     if (ed) { editing = ed.dataset.snowEdit === 'new' ? 'new' : ed.dataset.snowEdit ? Number(ed.dataset.snowEdit) : null; return render(); }
     const hear = t.closest('[data-hear]');
@@ -396,6 +398,11 @@
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to cancel'; return; }
         await api(`/snow/${b.dataset.call}/cancel`, { method: 'POST' });
         toast("Call-out cancelled. Anyone not yet called won't be.");
+      } else if (act === 'remove') {
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
+        await api(`/snow/shovelers/${b.dataset.id}/remove`, { method: 'POST' });
+        editing = null;
+        toast('Removed (their past call-outs stay in the history)');
       } else if (act === 'setup') {
         const ids = b.dataset.scope === 'all' ? active().map((s) => s.id) : active().filter((s) => !s.setup_texted_at).map((s) => s.id);
         if (!ids.length) return toast('Everyone already has it');
@@ -423,7 +430,6 @@
     if (!root || !root.contains(e.target)) return;
     const t = e.target;
     if (t.matches('[data-who]')) {
-      if (!form.pick) form.pick = new Set(active().map((s) => s.id));
       if (t.checked) form.pick.add(Number(t.dataset.who)); else form.pick.delete(Number(t.dataset.who));
       return startUpdate();
     }
