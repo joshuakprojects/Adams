@@ -21,6 +21,7 @@
 
   /** One person's call-outs, newest first; each can be corrected (didn't show / came in anyway). */
   function detail(p, opts) {
+    if (!p.log.length) return '<div class="sh-log"><p class="sh-hint">Not called in these dates.</p></div>';
     return `<div class="sh-log">${p.log.map((e) => `<div class="sh-entry">
         <span class="sh-ed"><b>${esc(dayLabel(e.day))}</b><span>${esc(e.crew_name)} · ${esc(sayHm(e.start_time))}</span></span>
         <span class="sh-ea">${ANSWER[e.status] || esc(e.status)}${e.no_show ? '<em class="bad">🚫 Didn\'t show</em>' : e.came && e.status !== 'coming' ? '<em class="ok">✓ Came in anyway</em>' : ''}</span>
@@ -41,7 +42,7 @@
         <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)} · came in ${p.came_in} of ${p.called}</span></span>
         <span class="sh-flags">${p.no_show ? `<span class="bad">Didn't show ${times(p.no_show)}${p.last_no_show ? ` · last ${esc(dayLabel(p.last_no_show))}` : ''}</span>` : ''}
           ${p.missed ? `<span class="bad">Didn't answer ${times(p.missed)}${p.last_missed ? ` · last ${esc(dayLabel(p.last_missed))}` : ''}</span>` : ''}</span>`, opts)).join('')}</div>`
-        : '<p class="sh-good">✓ Nobody missed a call, and everyone who said yes came in.</p>'}</section>`;
+        : people.some((p) => p.called) ? '<p class="sh-good">✓ Nobody missed a call, and everyone who said yes came in.</p>' : '<p class="sh-empty">No call-outs yet in these dates.</p>'}</section>`;
   }
 
   function leaderboard(people, st, opts) {
@@ -66,7 +67,7 @@
     return `<section class="sh-sec"><h4 class="sh-h">👥 Everyone</h4>
       <div class="sh-list">${list.map((p) => row(p, st, 'all', `
         <span class="sh-who"><b>${esc(p.name)}</b><span>${ICON[p.crew] || ''} ${esc(p.crew_name)}</span></span>
-        <span class="sh-counts"><span class="ok">Came in <b>${p.came_in}</b>/${p.called}</span>${p.no_show ? `<span class="bad">Didn't show <b>${p.no_show}</b></span>` : ''}${p.missed ? `<span class="bad">No answer <b>${p.missed}</b></span>` : ''}${p.said_no ? `<span>Said no <b>${p.said_no}</b></span>` : ''}</span>`, opts)).join('')}</div></section>`;
+        <span class="sh-counts">${!p.called ? '<span>Not called yet</span>' : `<span class="ok">Came in <b>${p.came_in}</b>/${p.called}</span>`}${p.no_show ? `<span class="bad">Didn't show <b>${p.no_show}</b></span>` : ''}${p.missed ? `<span class="bad">No answer <b>${p.missed}</b></span>` : ''}${p.said_no ? `<span>Said no <b>${p.said_no}</b></span>` : ''}</span>`, opts)).join('')}</div></section>`;
   }
 
   /**
@@ -83,7 +84,7 @@
     return `<div class="sh">${controls(h, st, ranges)}
       <div class="sh-sum"><div><b>${calls.length}</b><span>call-out${calls.length === 1 ? '' : 's'}</span></div><div class="ok"><b>${sum('came_in')}</b><span>came in</span></div>
         <div class="${sum('no_show') ? 'bad' : ''}"><b>${sum('no_show')}</b><span>didn't show</span></div><div class="${sum('missed') ? 'bad' : ''}"><b>${sum('missed')}</b><span>didn't answer</span></div></div>
-      ${people.length ? `${noShows(people, st, opts)}${leaderboard(people, st, opts)}${everyone(people, st, opts)}` : '<p class="sh-empty">Nobody was called in these dates.</p>'}
+      ${noShows(people, st, opts)}${leaderboard(people, st, opts)}${people.length ? everyone(people, st, opts) : ''}
       ${opts.csv ? `<a class="sh-csv" href="${esc(opts.csv)}" download>⬇ Download for Excel</a>` : ''}</div>`;
   }
 
