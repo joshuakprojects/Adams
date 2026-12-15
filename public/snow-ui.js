@@ -11,7 +11,7 @@
   let timer = null;
   let editing = null; // shoveler id being edited, or 'new'
   const form = { pick: new Set(), need: null, crew: '', day: '', time: '04:00', dayTouched: false, place: '', note: '', script: '', mode: 'ahead', notify: '', confirm: false };
-  const hist = { shown: false, range: 'season', mode: 'day', crew: 'all', data: null, open: null };
+  const hist = { shown: false, range: 'season', crew: 'all', data: null, open: null };
   const CREW_ICON = { plow: '🚜', backup: '🚜', sander: '🧂', shovel: '❄' };
   const crewName = (k) => data.crews?.[k]?.name || 'Shovellers';
 
@@ -311,8 +311,8 @@
   function historyBox() {
     const r = histRange();
     const body = window.SNOW_HISTORY ? window.SNOW_HISTORY.render(hist.data, hist, {
-      personAttrs: (p, c) => `data-sh-mark="${p.id}" data-sh-call="${c.id}" title="Click to mark whether they came in"`,
-      hint: "A yes counts as came in. Click a name to correct it: said yes but didn't show, or came without saying yes.",
+      personAttrs: (p, c) => `data-sh-mark="${p.id}" data-sh-name="${esc(p.name)}" title="Correct this one"`,
+      hint: "A yes counts as came in. Click Fix to correct one: said yes but didn't show, or came in without saying yes.",
       csv: `/api/snow/history.csv?from=${r.from}&to=${r.to}`,
     }) : '';
     return `<details class="sn-card sn-history" id="sn-history" ${hist.shown ? 'open' : ''}><summary><h3>History: who answered and who came in</h3></summary>${body}</details>`;
@@ -355,13 +355,13 @@
     if (day) { form.day = day.dataset.day; form.dayTouched = true; return startUpdate(); }
     const cr = t.closest('[data-crew]');
     if (cr) { form.crew = cr.dataset.crew; form.crewTouched = true; form.pick = new Set(); form.need = null; form.time = data.crews?.[form.crew]?.start || form.time; if (!form.dayTouched) form.day = nextDay(form.time); return startUpdate(); }
-    const sh = t.closest('[data-sh-range],[data-sh-mode],[data-sh-crew],[data-sh-open]');
+    const sh = t.closest('[data-sh-range],[data-sh-crew],[data-sh-open],[data-sh-alltop]');
     if (sh) {
       const d = sh.dataset;
       if (d.shRange) { hist.range = d.shRange; hist.data = null; render(); await loadHistory().catch((err) => toast(err.message)); return render(); }
-      if (d.shMode) hist.mode = d.shMode;
-      if (d.shCrew) hist.crew = d.shCrew;
-      if (d.shOpen) { const id = Number(d.shOpen); hist.open = hist.open === id ? null : id; }
+      if (d.shCrew) { hist.crew = d.shCrew; hist.open = null; }
+      if (d.shOpen) hist.open = hist.open === d.shOpen ? null : d.shOpen;
+      if (d.shAlltop) hist.allTop = !hist.allTop;
       return render();
     }
     const mk = t.closest('[data-sh-mark]');
@@ -498,7 +498,7 @@
     const id = el.dataset.shMark;
     const m = document.createElement('div');
     m.className = 'sn-markmenu';
-    m.innerHTML = `<b>${esc(el.textContent)}</b><button class="btn tiny" data-mark-act="no_show" data-id="${id}">✗ Didn't show</button>`
+    m.innerHTML = `<b>${esc(el.dataset.shName || '')}</b><button class="btn tiny" data-mark-act="no_show" data-id="${id}">✗ Didn't show</button>`
       + `<button class="btn tiny" data-mark-act="came_in" data-id="${id}">✓ Came in anyway</button><button class="btn tiny" data-mark-act="unmark" data-id="${id}">Undo</button>`;
     el.after(m);
   }

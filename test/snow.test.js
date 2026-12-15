@@ -397,3 +397,26 @@ test('morning report: at its time, once, who came in from that morning; nothing 
   assert.equal(await snow.runReport(), null);
   assert.equal(texts.length, 1);
 });
+
+test('history: each person: no-shows and missed calls with the last date; answered streaks for the leaderboard', async (t) => {
+  const { snow, db, bob, sue } = await setup(t, { live: false });
+  // Four mornings, oldest first. Bob: yes, missed, yes, yes (then on the last one he didn't show). Sue: yes every time.
+  const mornings = [['2026-12-01', 'coming'], ['2026-12-02', 'no_answer'], ['2026-12-03', 'coming'], ['2026-12-04', 'coming']];
+  for (const [day, bobAnswer] of mornings) {
+    const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, status, crew) VALUES (?, '04:00', ?, 'the yard', 'done', 'shovel')`, day, `${day} 09:00:00`);
+    const id = Number(r.lastInsertRowid);
+    for (const [s, st] of [[bob, bobAnswer], [sue, 'coming']]) {
+      await db.run(`INSERT INTO snow_call_people (call_id, shoveler_id, name, phone, due_at, token, status, attempts) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+        id, s.id, s.name, s.phone, `${day} 08:00:00`, `tok-${day}-${s.id}`, st);
+    }
+  }
+  const last = await db.get(`SELECT p.id FROM snow_call_people p JOIN snow_calls c ON c.id = p.call_id WHERE c.day = '2026-12-04' AND p.name = 'Bob Smith'`);
+  await snow.act(last.id, 'no_show', 'Night');
+  const h = await snow.history({ from: '2026-12-01', to: '2026-12-31' });
+  const by = Object.fromEntries(h.people.map((p) => [p.name, p]));
+  assert.deepEqual([by['Bob Smith'].no_show, by['Bob Smith'].last_no_show, by['Bob Smith'].missed, by['Bob Smith'].last_missed], [1, '2026-12-04', 1, '2026-12-02']);
+  assert.equal(by['Bob Smith'].answer_streak, 0, "the last one: said yes but didn't show");
+  assert.equal(by['Bob Smith'].best_answer_streak, 1);
+  assert.deepEqual([by['Sue Lee'].answer_streak, by['Sue Lee'].best_answer_streak, by['Sue Lee'].came_streak], [4, 4, 4]);
+  assert.deepEqual(by['Sue Lee'].log.map((e) => e.day), ['2026-12-04', '2026-12-03', '2026-12-02', '2026-12-01'], 'newest first');
+});
