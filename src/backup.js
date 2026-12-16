@@ -15,11 +15,11 @@ const FORMAT = 'adams-dispatch-backup';
 const TABLES = ['users', 'trucks', 'drivers', 'customers', 'jobs', 'assignments', 'messages', 'tickets',
   'lineup_sends', 'settings', 'requests', 'job_history', 'price_items', 'price_changes', 'job_lines', 'faq', 'qbo_sync', 'quotes', 'boss_notes',
   'site_heads', 'sites', 'equipment', 'site_days', 'job_equipment', 'equipment_moves', 'job_series',
-  'shovelers', 'snow_calls', 'snow_call_people', 'sign_docs', 'sign_files', 'sign_requests', 'sign_contacts'];
+  'shovelers', 'snow_recordings', 'snow_calls', 'snow_call_people', 'sign_docs', 'sign_files', 'sign_requests', 'sign_contacts'];
 // Files kept inside these tables (the signed PDFs and signatures) go into the backup, as base64.
-const KEEP_BLOBS = new Set(['sign_files', 'sign_requests']);
+const KEEP_BLOBS = new Set(['sign_files', 'sign_requests', 'snow_recordings']);
 // Tables without an "id" counter (PostgreSQL counters are reset after a restore).
-const NO_ID = new Set(['settings', 'qbo_sync']);
+const NO_ID = new Set(['settings', 'qbo_sync', 'snow_recordings']); // no number id to count on from
 const KEEP_DAYS = 30;
 const DB_PREFIX = 'db/';
 const PHOTO_PREFIX = 'photos/';
@@ -175,7 +175,7 @@ async function restoreSites(db, backup) {
     counts.jobs_linked = linked;
   });
   if (db.kind === 'pg') {
-    for (const name of inBackup) {
+    for (const name of inBackup.filter((n) => !NO_ID.has(n))) {
       await db.get(`SELECT setval(pg_get_serial_sequence('${name}', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM ${name}), 0), 1))`);
     }
   }

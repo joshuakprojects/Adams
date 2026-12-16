@@ -147,6 +147,9 @@ function createSnow(db, {
     const place = String(input.place || '').trim().slice(0, 120) || 'the yard';
     const note = String(input.note || '').trim().slice(0, 160);
     const script = String(input.script || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const recordingId = String(input.recording_id || '');
+    if (recordingId && !(await db.get('SELECT id FROM snow_recordings WHERE id = ?', recordingId))) throw new SnowError('That recording was deleted: record it again');
+    const recordingAll = recordingId && input.recording_all ? 1 : 0;
     const mode = input.mode === 'now' ? 'now' : 'ahead';
     const need = Math.max(0, Math.min(99, Math.round(Number(input.need) || 0)));
     const notify = [...new Set((Array.isArray(input.notify) ? input.notify : String(input.notify || '').split(/[\n,;]+/)).map(sms.normalizePhone).filter(Boolean))].slice(0, 5);
@@ -158,9 +161,9 @@ function createSnow(db, {
       people = people.filter((p) => pick.has(p.id));
       if (!people.length) throw new SnowError('Tick who to call');
     }
-    const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, note, script, mode, notify, status, created_by, crew, need)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`, day, time, sqlTime(startAt), place, note, script, mode, JSON.stringify(notify), String(userName).slice(0, 80), crew,
-      need && need < people.length ? need : 0);
+    const r = await db.run(`INSERT INTO snow_calls (day, start_time, start_at, place, note, script, mode, notify, status, created_by, crew, need, recording_id, recording_all)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)`, day, time, sqlTime(startAt), place, note, recordingId ? '' : script, mode, JSON.stringify(notify), String(userName).slice(0, 80), crew,
+      need && need < people.length ? need : 0, recordingId, recordingAll);
     const callId = Number(r.lastInsertRowid);
     await record(callId);
     // In list order: the first `need` are called; the rest are on standby until someone can't come.
@@ -231,12 +234,14 @@ function createSnow(db, {
   }
 
   // ---------- calling ----------
-  const message = (c) => parts(c).main.join(' ');
+  const message = (c) => `${c.recording_id ? '[their recording] ' : ''}${parts(c).main.join(' ')}`;
   // Everything the call can say, in parts: each part is its own recording, so the usual ones are reused forever.
   // How the texts name the call-out: "SNOW CALL" for shovellers, "PLOW CALL", "SANDING CALL".
   const callWord = (c) => ({ plow: 'PLOW CALL', backup: 'PLOW CALL', sander: 'SANDING CALL' }[crewOf(c.crew)] || 'SNOW CALL');
   const parts = (c) => ({
-    main: [c.script ? PHRASES.script(c.script) : PHRASES.intros[crewOf(c.crew)], PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : []), PHRASES.press],
+    // With their own recording: it is played first (see speech), in place of the opening, or of everything but "press 1".
+    main: c.recording_id && c.recording_all ? [PHRASES.press]
+      : [...(c.recording_id ? [] : [c.script ? PHRASES.script(c.script) : PHRASES.intros[crewOf(c.crew)]]), PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : []), PHRASES.press],
     coming: [PHRASES.coming, PHRASES.start(c.start_time), PHRASES.place(c.place)],
     not_coming: [PHRASES.not_coming],
     not_needed: [PHRASES.not_needed],
@@ -270,6 +275,7 @@ function createSnow(db, {
     let out = '';
     let say = []; // parts with no recording run together, so the standard voice reads them as one sentence
     const flush = () => { if (say.length) out += `<Say voice="${FALLBACK_VOICE}">${xml(say.join(' '))}</Say>`; say = []; };
+    if (kind === 'main' && call.recording_id) out += `<Play>${xml(base)}/voice/rec/${xml(call.recording_id)}.wav</Play>`;
     for (const text of parts(call)[kind]) {
       const clip = voice ? await voice.clip(text).catch(() => null) : null;
       if (clip) { flush(); out += `<Play>${xml(base)}/voice/clip/${xml(clip.id)}.mp3</Play>`; } else say.push(text);
@@ -637,6 +643,33 @@ function createSnow(db, {
       ...numbers.map((n, i) => `TEL;TYPE=${i ? 'CELL' : 'WORK,VOICE'}:${n}`),
       'NOTE:Early-morning snow call-outs. Mark this contact as a favourite so it rings through Do Not Disturb.', 'END:VCARD', ''].join('\r\n');
   }
+  // ---------- their own recorded message ----------
+  const MAX_REC = 2.5 * 1024 * 1024; // about a minute at 16 kHz
+  /** A WAV recorded on the phone (16-bit PCM, made by the app so the phone system can play it). */
+  async function saveRecording(data, name, userName = '') {
+    const buf = Buffer.isBuffer(data) ? data : Buffer.from(data || []);
+    if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') throw new SnowError('That recording could not be read: try again');
+    if (buf.length > MAX_REC) throw new SnowError('That recording is too long: keep it under a minute');
+    const fmt = buf.indexOf('fmt ', 12, 'ascii');
+    const byteRate = fmt > 0 ? buf.readUInt32LE(fmt + 16) : 0;
+    const secs = byteRate ? Math.round(((buf.length - 44) / byteRate) * 10) / 10 : 0;
+    if (secs < 1) throw new SnowError('That recording is too short');
+    const id = crypto.randomBytes(12).toString('base64url');
+    const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || `Recorded ${new Intl.DateTimeFormat('en-CA', { timeZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(now())}`;
+    await db.run('INSERT INTO snow_recordings (id, name, secs, data, created_by) VALUES (?, ?, ?, ?, ?)', id, label, secs, buf, String(userName).slice(0, 80));
+    return listRecordings();
+  }
+  const listRecordings = () => db.all('SELECT id, name, secs, created_by, created_at FROM snow_recordings ORDER BY created_at DESC, id LIMIT 20');
+  async function removeRecording(id) {
+    if (await db.get("SELECT id FROM snow_calls WHERE recording_id = ? AND status = 'running'", String(id))) throw new SnowError('A call-out that is running uses it: wait until it is done');
+    await db.run('DELETE FROM snow_recordings WHERE id = ?', String(id));
+    return listRecordings();
+  }
+  async function recordingData(id) {
+    const r = await db.get('SELECT data FROM snow_recordings WHERE id = ?', String(id || ''));
+    return r ? Buffer.from(r.data) : null;
+  }
+
   /** Text shovelers (all, or the ids given) how to save the number so the call rings at night and isn't flagged as spam. */
   /**
    * The setup text, in two steps so it isn't taken for spam: the first text has no link and asks for a reply
@@ -669,7 +702,7 @@ function createSnow(db, {
       + 'Then make it a Favourite so the call rings through Do Not Disturb at night.' };
   }
 
-  return { reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
+  return { saveRecording, listRecordings, removeRecording, recordingData, reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice, live: () => live };
 }
 

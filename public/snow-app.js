@@ -23,7 +23,9 @@
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
     stop: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>', alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
-    mobile: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+    mobile: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/>', play: '<path d="M7 4v16l13-8z"/>',
+    square: '<rect x="6" y="6" width="12" height="12" rx="2"/>', voice: '<path d="M3 10v4M7 6v12M11 3v18M15 7v10M19 10v4"/>', trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 15h10l1-15"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
   };
   const I = (k, size = 20) => `<svg class="i" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[k] || ''}</svg>`;
   document.querySelectorAll('[data-ic]').forEach((el) => { el.innerHTML = I(el.dataset.ic, 24); });
@@ -71,7 +73,7 @@
   let me = null;
   let data = null;
   let view = 'call';
-  const form = { crew: '', crewTouched: false, time: '04:00', day: '', dayTouched: false, pick: new Set(), need: null, place: '', note: '', script: '', now: false, notify: '' };
+  const form = { crew: '', crewTouched: false, time: '04:00', day: '', dayTouched: false, pick: new Set(), need: null, place: '', note: '', script: '', now: false, notify: '', msg: 'usual', recId: '', recAll: false };
   const hist = { range: 'season', crew: 'all', data: null, open: null };
   const crewName = (k) => data?.crews?.[k]?.name || 'Shovellers';
   const crewOne = (k, n) => (n === 1 ? (data?.crews?.[k]?.one || 'person') : crewName(k).toLowerCase());
@@ -133,8 +135,10 @@
   function callWords() {
     const p = data.phrases || {};
     const punct = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
-    const script = form.script.replace(/\s+/g, ' ').trim();
-    return [script ? punct(script) : (p.intros?.[form.crew] || p.intro), `Start at ${shortHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`,
+    const script = form.msg === 'type' ? form.script.replace(/\s+/g, ' ').trim() : '';
+    const rec = recChosen();
+    if (rec && form.recAll) return `[your recording: ${rec.name}] ${p.press}`;
+    return [rec ? `[your recording: ${rec.name}]` : script ? punct(script) : (p.intros?.[form.crew] || p.intro), `Start at ${shortHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`,
       ...(form.note.trim() ? [punct(form.note.trim())] : []), p.press].join(' ');
   }
   function runBanner() {
@@ -188,10 +192,10 @@
         <div class="stepper"><button class="round" data-need-step="-1" aria-label="Fewer">${I('minus', 24)}</button><b>${n && n < sel.length ? n : 'All'}</b><button class="round" data-need-step="1" aria-label="More">${I('plus', 24)}</button></div>
         <div class="hint">${need ? `Phones ${need} first. If someone says no or misses it, the next one is called. Once ${need} say yes, the rest aren't called.` : 'Everyone ticked is phoned.'}
           ${n && n < sel.length ? ' <button class="linkbtn" data-need="0">Call everyone</button>' : ''}</div></div>` : ''}
-      <details class="card more"><summary>${I('msg', 18)}<span>Message &amp; options</span></summary>
+      <details class="card more" ${moreOpen ? 'open' : ''}><summary>${I('msg', 18)}<span>Message &amp; options</span></summary>
         <label class="field">Where they report<input id="f-place" value="${esc(form.place)}" maxlength="120"></label>
         <label class="field">Anything else to say (optional)<input id="f-note" value="${esc(form.note)}" maxlength="160" placeholder="e.g. Downtown route first"></label>
-        <label class="field">Your own message (optional)<textarea id="f-script" maxlength="300" placeholder="${esc(data.phrases?.intros?.[form.crew] || '')}">${esc(form.script)}</textarea></label>
+        ${messagePicker()}
         <div class="says" id="f-says"><b>They'll hear</b>“${esc(callWords())}”</div>
         <label class="switch"><input type="checkbox" id="f-now" ${form.now ? 'checked' : ''}><span></span>Call them right now (not at their usual times)</label>
         <label class="field">Text me the results (optional)<input id="f-notify" value="${esc(form.notify)}" inputmode="tel" placeholder="Your cell"></label>
@@ -218,11 +222,129 @@
     btn.disabled = true; btn.textContent = 'Starting…';
     try {
       await api('/snow/start', { body: { crew: form.crew, day: form.day, time: form.time, place: form.place, note: form.note, script: form.script,
-        mode: form.now ? 'now' : 'ahead', notify: form.notify, need: needNow(), shovelers: ticked().map((s) => s.id) } });
+        mode: form.now ? 'now' : 'ahead', notify: form.notify, ...(recChosen() ? { recording_id: form.recId, recording_all: form.recAll, script: '' } : form.msg === 'type' ? {} : { script: '' }), need: needNow(), shovelers: ticked().map((s) => s.id) } });
       buzz(); closeSheet(); toast(`${crewName(form.crew)} call started`);
-      form.pick = new Set(); form.crewTouched = false;
+      form.pick = new Set(); form.crewTouched = false; moreOpen = false;
       await load(); go('live');
     } catch (err) { btn.disabled = false; btn.textContent = 'Yes, start calling'; toast(err.message); }
+  }
+
+  // ---------- the message: the usual opening, their own words (read out), or their own voice (recorded) ----------
+  let moreOpen = false; // "Message & options" stays open when the screen is redrawn
+  document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.more')) moreOpen = e.target.open; }, true);
+  let recs = null; // saved recordings
+  const rec = { state: 'idle', secs: 0, blob: null, url: '', stop: null, timer: null };
+  const recChosen = () => (form.msg === 'rec' && form.recId ? (recs || []).find((r) => r.id === form.recId) || null : null);
+  const secsText = (n) => `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, '0')}`;
+  function loadRecs() { return api('/snow/recordings').then((r) => { recs = r; if (!form.recId && r[0]) form.recId = r[0].id; }); }
+  function messagePicker() {
+    const opts = [['usual', 'Usual'], ['type', 'Type it'], ['rec', 'Record it']];
+    return `<div class="field">The message<div class="tabs2 three">${opts.map(([k, l]) => `<button type="button" class="${form.msg === k ? 'on' : ''}" data-msg="${k}">${k === 'rec' ? I('mic', 16) : ''}${l}</button>`).join('')}</div></div>
+      ${form.msg === 'type' ? `<label class="field">Your own words (read out in the call voice)<textarea id="f-script" maxlength="300" placeholder="${esc(data.phrases?.intros?.[form.crew] || '')}">${esc(form.script)}</textarea></label>` : ''}
+      ${form.msg === 'rec' ? recorderBox() : ''}`;
+  }
+  function recorderBox() {
+    if (recs === null) { loadRecs().then(() => { if (view === 'call') render(); }).catch((err) => toast(err.message)); return '<div class="hint">Loading…</div>'; }
+    if (rec.state === 'recording') {
+      return `<div class="recbox on"><div class="recdot"></div><b class="rectime">${secsText(rec.secs)}</b><span class="hint">Recording… say your message, then Stop.</span>
+        <button type="button" class="btn red big" data-rec-stop>${I('square', 18)} Stop</button></div>`;
+    }
+    if (rec.state === 'done') {
+      return `<div class="recbox"><audio controls src="${esc(rec.url)}" preload="auto"></audio>
+        <label class="field">Name it (optional)<input id="f-recname" maxlength="60" placeholder="e.g. Heavy snow, start early"></label>
+        <div class="grid2"><button type="button" class="btn y" data-rec-save>${I('check', 16)} Use this</button><button type="button" class="btn ghost" data-rec-redo>Record again</button></div></div>`;
+    }
+    return `<div class="recbox">
+      ${recs.length ? `<div class="reclist">${recs.map((r) => `<div class="recrow ${form.recId === r.id ? 'on' : ''}">
+          <button type="button" class="recpick" data-rec-pick="${r.id}" aria-pressed="${form.recId === r.id}"><span class="tick">${form.recId === r.id ? I('check', 16) : ''}</span>
+            <span class="pp-t"><b>${esc(r.name)}</b><small>${secsText(r.secs)}${r.created_by ? ` · ${esc(r.created_by)}` : ''}</small></span></button>
+          <button type="button" class="iconbtn" data-rec-play="${r.id}" aria-label="Play ${esc(r.name)}">${I('play', 16)}</button>
+          <button type="button" class="iconbtn" data-rec-del="${r.id}" aria-label="Delete ${esc(r.name)}">${I('trash', 16)}</button></div>`).join('')}</div>` : ''}
+      <button type="button" class="btn ${recs.length ? 'ghost' : 'y'} big" data-rec-start>${I('mic', 18)} ${recs.length ? 'Record a new one' : 'Record your message'}</button>
+      ${recs.length ? `<label class="switch"><input type="checkbox" id="f-recall" ${form.recAll ? 'checked' : ''}><span></span>My recording says it all (skip the start time and place)</label>
+        <div class="hint">${form.recAll ? 'They hear your recording, then "Say yes, or press 1".' : 'They hear your recording, then the start time and place in the call voice.'}</div>` : '<div class="hint">Up to a minute. Hold the phone like a call and speak clearly.</div>'}
+    </div>`;
+  }
+  /** Record from the microphone as 16 kHz 16-bit WAV (what the phone system plays). */
+  async function startRecording() {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('This phone can\'t record here. Open the app from its icon, or in Safari/Chrome.');
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    await ctx.resume();
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    const chunks = [];
+    proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+    Object.assign(rec, { state: 'recording', secs: 0, blob: null });
+    const t0 = Date.now();
+    rec.timer = setInterval(() => {
+      rec.secs = (Date.now() - t0) / 1000;
+      const el = document.querySelector('.rectime'); if (el) el.textContent = secsText(rec.secs);
+      if (rec.secs >= 60) rec.stop();
+    }, 250);
+    rec.stop = () => {
+      clearInterval(rec.timer); rec.stop = null;
+      proc.disconnect(); src.disconnect(); stream.getTracks().forEach((tr) => tr.stop());
+      const rate = ctx.sampleRate; ctx.close();
+      const blob = toWav(chunks, rate, 16000);
+      if (rec.url) URL.revokeObjectURL(rec.url);
+      Object.assign(rec, { state: 'done', blob, url: URL.createObjectURL(blob) });
+      render();
+    };
+    render();
+  }
+  function toWav(chunks, inRate, outRate) {
+    const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+    let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+    // Trim the silence at each end, then lift it to a good level.
+    let a = 0, b = all.length - 1; const quiet = 0.02;
+    while (a < b && Math.abs(all[a]) < quiet) a++;
+    while (b > a && Math.abs(all[b]) < quiet) b--;
+    const pad = Math.round(inRate * 0.25);
+    const x = all.subarray(Math.max(0, a - pad), Math.min(all.length, b + pad));
+    let peak = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
+    const gain = peak > 0.01 ? Math.min(4, 0.9 / peak) : 1;
+    const n = Math.floor(x.length * outRate / inRate);
+    const view = new DataView(new ArrayBuffer(44 + n * 2));
+    const str = (off, t) => { for (let i = 0; i < t.length; i++) view.setUint8(off + i, t.charCodeAt(i)); };
+    str(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, outRate, true); view.setUint32(28, outRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); str(36, 'data'); view.setUint32(40, n * 2, true);
+    const step = inRate / outRate;
+    for (let i = 0; i < n; i++) {
+      // average the samples that fall in this slot (a simple low-pass, so it doesn't sound tinny)
+      const s0 = Math.floor(i * step); const s1 = Math.max(s0 + 1, Math.floor((i + 1) * step));
+      let sum = 0; for (let j = s0; j < s1 && j < x.length; j++) sum += x[j];
+      const v = Math.max(-1, Math.min(1, (sum / (s1 - s0)) * gain));
+      view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    }
+    return new Blob([view], { type: 'audio/wav' });
+  }
+  let player = null;
+  function play(url) { if (player) player.pause(); player = new Audio(url); player.play().catch(() => toast('Tap play again')); }
+
+  // ---------- the call voice ----------
+  function voiceCard() {
+    const v = data.voice || {};
+    const name = v.voice_id ? (v.voice_name || 'ElevenLabs voice') : 'Standard phone voice';
+    return `${sec('Call voice')}<div class="card">
+      <div class="voicerow">${I('voice', 22)}<div class="pp-t"><b>${esc(name)}</b><small>${v.voice_id && v.usual ? (v.recorded >= v.usual ? 'Ready for tonight' : `Getting ready: ${v.recorded} of ${v.usual} usual lines recorded`) : 'The voice that reads the call'}</small></div></div>
+      ${v.configured ? `<div class="grid2"><button class="btn y" data-voice-pick>Change voice</button><button class="btn ghost" data-voice-hear>${I('play', 16)} Hear our call</button></div>`
+        : '<div class="hint">To choose a natural-sounding voice, the office adds an ElevenLabs key to the app. You can still record your own message on the Call screen.</div>'}
+    </div>`;
+  }
+  async function voicePicker() {
+    sheet('<h3>Call voice</h3><div class="hint">Loading the voices…</div>');
+    const out = await api('/snow/voices');
+    const cur = out.voice_id || '';
+    const row = (id, name, about, sample) => `<div class="recrow ${cur === id ? 'on' : ''}">
+      <button class="recpick" data-voice-use="${esc(id)}" data-voice-name="${esc(name)}"><span class="tick">${cur === id ? I('check', 16) : ''}</span><span class="pp-t"><b>${esc(name)}</b><small>${esc(about)}</small></span></button>
+      ${sample ? `<button class="iconbtn" data-voice-sample="${esc(sample)}" aria-label="Hear ${esc(name)}">${I('play', 16)}</button>` : ''}</div>`;
+    sheet(`<h3>Call voice</h3><div class="hint">Tap ▶ to hear a voice, then tap its name to use it.</div>
+      <div class="reclist">${out.voices.map((v) => row(v.voice_id, v.name, v.about, v.preview_url)).join('')}${row('', 'Standard phone voice', 'The phone system\'s own voice', '')}</div>
+      <div class="acts"><button class="btn big ghost" data-close>Close</button></div>`);
   }
 
   // ---------- Who's coming ----------
@@ -326,7 +448,8 @@
             <a class="iconbtn ok" href="tel:${esc(s.phone)}" aria-label="Call ${esc(s.name)}">${I('phone', 18)}</a></div>`).join('') || '<div class="card empty">Nobody yet.</div>'}</div>`;
       }).join('')}
       <button class="btn y big" data-edit="new">${I('plus', 20)} Add someone</button>
-      ${reportCard()}`;
+      ${reportCard()}
+      ${voiceCard()}`;
   }
   // ---------- the morning report (who came in), texted at a set time ----------
   let report = null;
@@ -443,6 +566,44 @@
         const out = await api('/snow/setup-text', { body: { ids } });
         toast(`Setup text sent to ${out.results.filter((r) => r.ok).length}`); await load(); return render();
       }
+      if (d.msg) { form.msg = d.msg; return render(); }
+      if (d.recStart !== undefined) { await startRecording(); return; }
+      if (d.recStop !== undefined) { rec.stop?.(); return; }
+      if (d.recRedo !== undefined) { rec.state = 'idle'; await startRecording(); return; }
+      if (d.recSave !== undefined) {
+        t.disabled = true;
+        const name = $('#f-recname')?.value || '';
+        const res = await fetch(`/api/snow/recordings?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: rec.blob });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) { t.disabled = false; throw new Error(out.error || 'Could not save it'); }
+        recs = out; form.recId = recs[0]?.id || ''; rec.state = 'idle'; toast('Saved: this call-out plays your recording'); return render();
+      }
+      if (d.recPick) { form.recId = d.recPick; return render(); }
+      if (d.recPlay) return play(`/voice/rec/${encodeURIComponent(d.recPlay)}.wav`);
+      if (d.recDel) {
+        if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.classList.add('sure'); toast('Tap the bin again to delete it'); return; }
+        recs = await api(`/snow/recordings/${encodeURIComponent(d.recDel)}/remove`, { method: 'POST' });
+        if (form.recId === d.recDel) form.recId = recs[0]?.id || '';
+        return render();
+      }
+      if (d.voicePick !== undefined) return voicePicker();
+      if (d.voiceSample) return play(d.voiceSample);
+      if (d.voiceUse !== undefined) {
+        await api('/snow/voice', { body: { voice_id: d.voiceUse, name: d.voiceName, record: true } });
+        closeSheet(); toast(d.voiceUse ? `Voice changed to ${d.voiceName}. Getting it ready for the calls…` : 'Using the standard phone voice');
+        await load(); render();
+        if (d.voiceUse) setTimeout(() => load().then(() => view === 'crews' && render()).catch(() => {}), 20000);
+        return;
+      }
+      if (d.voiceHear !== undefined) {
+        t.disabled = true; const label = t.innerHTML; t.textContent = 'Getting it…';
+        try {
+          const res = await fetch('/api/snow/voice/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not play it');
+          play(URL.createObjectURL(await res.blob()));
+        } finally { t.disabled = false; t.innerHTML = label; }
+        return;
+      }
       if (d.shRange) { hist.range = d.shRange; hist.data = null; return render(); }
       if (d.shCrew) { hist.crew = d.shCrew; hist.open = null; return render(); }
       if (d.shOpen) { hist.open = hist.open === d.shOpen ? null : d.shOpen; return render(); }
@@ -457,6 +618,7 @@
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'f-now') { form.now = e.target.checked; render(); }
+    if (e.target.id === 'f-recall') { form.recAll = e.target.checked; render(); }
     if (e.target.name === 'crews' && e.target.closest('#rp')) e.target.closest('label').classList.toggle('on', e.target.checked);
   });
   document.addEventListener('submit', async (e) => {
