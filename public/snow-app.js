@@ -197,6 +197,7 @@
         <label class="field">Anything else to say (optional)<input id="f-note" value="${esc(form.note)}" maxlength="160" placeholder="e.g. Downtown route first"></label>
         ${messagePicker()}
         <div class="says" id="f-says"><b>They'll hear</b>“${esc(callWords())}”</div>
+        ${voiceRow()}
         <label class="switch"><input type="checkbox" id="f-now" ${form.now ? 'checked' : ''}><span></span>Call them right now (not at their usual times)</label>
         <label class="field">Text me the results (optional)<input id="f-notify" value="${esc(form.notify)}" inputmode="tel" placeholder="Your cell"></label>
       </details>
@@ -326,14 +327,17 @@
   function play(url) { if (player) player.pause(); player = new Audio(url); player.play().catch(() => toast('Tap play again')); }
 
   // ---------- the call voice ----------
-  function voiceCard() {
+  /** The call voice, inside "Message & options": who reads the call, and a way to change it. */
+  function voiceRow() {
     const v = data.voice || {};
     const name = v.voice_id ? (v.voice_name || 'ElevenLabs voice') : 'Standard phone voice';
-    return `${sec('Call voice')}<div class="card">
-      <div class="voicerow">${I('voice', 22)}<div class="pp-t"><b>${esc(name)}</b><small>${v.voice_id && v.usual ? (v.recorded >= v.usual ? 'Ready for tonight' : `Getting ready: ${v.recorded} of ${v.usual} usual lines recorded`) : 'The voice that reads the call'}</small></div></div>
-      ${v.configured ? `<div class="grid2"><button class="btn y" data-voice-pick>Change voice</button><button class="btn ghost" data-voice-hear>${I('play', 16)} Hear our call</button></div>`
-        : '<div class="hint">To choose a natural-sounding voice, the office adds an ElevenLabs key to the app. You can still record your own message on the Call screen.</div>'}
-    </div>`;
+    const state = v.voice_id && v.usual ? (v.recorded >= v.usual ? 'Ready' : `Getting ready: ${v.recorded} of ${v.usual} lines`) : '';
+    return `<div class="field">Call voice<div class="voicebox">
+      <div class="voicerow">${I('voice', 20)}<div class="pp-t"><b>${esc(name)}</b>${state ? `<small>${esc(state)}</small>` : ''}</div>
+        ${v.configured ? `<button type="button" class="btn ghost sm" data-voice-pick>Change</button>` : ''}</div>
+      ${v.configured ? `<button type="button" class="linkbtn" data-voice-hear>${I('play', 14)} Hear our call</button>`
+        : '<div class="hint">To choose a natural-sounding voice, the office adds an ElevenLabs key to the app.</div>'}
+    </div></div>`;
   }
   async function voicePicker() {
     sheet('<h3>Call voice</h3><div class="hint">Loading the voices…</div>');
@@ -448,8 +452,7 @@
             <a class="iconbtn ok" href="tel:${esc(s.phone)}" aria-label="Call ${esc(s.name)}">${I('phone', 18)}</a></div>`).join('') || '<div class="card empty">Nobody yet.</div>'}</div>`;
       }).join('')}
       <button class="btn y big" data-edit="new">${I('plus', 20)} Add someone</button>
-      ${reportCard()}
-      ${voiceCard()}`;
+      ${reportCard()}`;
   }
   // ---------- the morning report (who came in), texted at a set time ----------
   let report = null;
@@ -592,7 +595,7 @@
         await api('/snow/voice', { body: { voice_id: d.voiceUse, name: d.voiceName, record: true } });
         closeSheet(); toast(d.voiceUse ? `Voice changed to ${d.voiceName}. Getting it ready for the calls…` : 'Using the standard phone voice');
         await load(); render();
-        if (d.voiceUse) setTimeout(() => load().then(() => view === 'crews' && render()).catch(() => {}), 20000);
+        if (d.voiceUse) setTimeout(() => load().then(() => { if (view === 'call' && rec.state !== 'recording') render(); }).catch(() => {}), 20000);
         return;
       }
       if (d.voiceHear !== undefined) {
