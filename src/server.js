@@ -227,6 +227,12 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   const twilioOk = (req) => !config.smsEnabled || config.smsProvider !== 'twilio'
     || sms.validTwilioSignature(req.get('X-Twilio-Signature'), config.publicUrl + req.originalUrl, req.body || {});
   // The recorded words of a snow call (played by the phone system), and the contact card from the setup text.
+  // Their own recorded message (the key is in the address), for the phone system to play.
+  app.get('/voice/rec/:id.wav', h(async (req, res) => {
+    const data = await snow.recordingData(req.params.id);
+    if (!data) return res.status(404).send('Not found');
+    res.set('Cache-Control', 'private, max-age=86400').type('audio/wav').send(data);
+  }));
   app.get('/voice/clip/:id.mp3', h(async (req, res) => {
     const buf = await snow.audio(req.params.id);
     if (!buf) return res.status(404).end();
@@ -653,17 +659,28 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     voice: { configured: voice.configured, ...(await voice.chosen()), ...(await voice.library(await usualPlaces())) } })));
   api.post('/snow/setup-text', needSnow, json((req) => snow.sendSetupText(Array.isArray(req.body?.ids) ? req.body.ids : null)));
   // The ElevenLabs voice: the account's voices, the one picked, and a sample of the real call in a voice.
-  api.get('/snow/voices', need('dispatcher'), json(async () => ({ voices: await voice.voices(), ...(await voice.chosen()) })));
-  api.post('/snow/voice', need('dispatcher'), json((req) => voice.choose(req.body?.voice_id, req.body?.name)));
+  api.get('/snow/voices', needSnow, json(async () => ({ voices: await voice.voices(), ...(await voice.chosen()) })));
+  api.post('/snow/voice', needSnow, json(async (req) => {
+    const out = await voice.choose(req.body?.voice_id, req.body?.name);
+    // From the phone app: record the usual lines in the new voice now (in the background), so tonight's calls use it.
+    if (req.body?.record && out.voice_id && voice.configured) {
+      voice.recordUsual(await usualPlaces()).catch((err) => console.error('Recording the usual lines failed:', err.message));
+    }
+    return out;
+  }));
   // Record the usual lines once in the chosen voice (kept forever; after that calls need no ElevenLabs key).
-  api.get('/snow/voice/library', need('dispatcher'), json(async () => voice.library(await usualPlaces())));
-  api.post('/snow/voice/record', need('dispatcher'), json(async () => voice.recordUsual(await usualPlaces())));
-  api.post('/snow/voice/preview', need('dispatcher'), h(async (req, res) => {
+  api.get('/snow/voice/library', needSnow, json(async () => voice.library(await usualPlaces())));
+  api.post('/snow/voice/record', needSnow, json(async () => voice.recordUsual(await usualPlaces())));
+  api.post('/snow/voice/preview', needSnow, h(async (req, res) => {
     const P = require('./voice').PHRASES;
     const text = String(req.body?.text || [P.intro, P.start('04:00'), P.place('the yard'), P.press].join(' ')).slice(0, 600);
     const buf = await voice.speak(text, req.body?.voice_id || null);
     res.type('audio/mpeg').send(buf);
   }));
+  // Their own recorded message (WAV from the phone app).
+  api.get('/snow/recordings', needSnow, json(() => snow.listRecordings()));
+  api.post('/snow/recordings', needSnow, express.raw({ type: () => true, limit: '3mb' }), json((req) => snow.saveRecording(req.body, String(req.query.name || ''), req.user.name || req.user.email)));
+  api.post('/snow/recordings/:id/remove', needSnow, json((req) => snow.removeRecording(req.params.id)));
   api.post('/snow/start', needSnow, json(async (req) => {
     const out = await snow.start(req.body || {}, req.user.name || req.user.email);
     const remember = (k, v) => db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, v);

@@ -463,3 +463,81 @@ test('snow call: answering by voice on the call', async (t) => {
   assert.match(await snow.voiceAnswer(token, '', 'Yeah, I can'), /Thank you\. See you there\./);
   assert.equal((await snow.get(c.id)).people.find((p) => p.name === 'Bob Smith').status, 'coming');
 });
+
+/** A short WAV like the phone app makes: 16 kHz, 16-bit, mono. */
+function wav(secs = 2) {
+  const n = 16000 * secs; const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 10) * 8000), 44 + i * 2);
+  return b;
+}
+
+test('their own recorded message: played in place of the opening, or as the whole message', async (t) => {
+  const { snow, at, calls } = await setup(t);
+  await assert.rejects(() => snow.saveRecording(Buffer.from('not audio'), 'x'), /could not be read/);
+  await assert.rejects(() => snow.saveRecording(wav(0.5), 'x'), /too short/);
+  const recs = await snow.saveRecording(wav(3), 'Heavy snow tonight', 'Night Guy');
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].name, 'Heavy snow tonight');
+  assert.equal(recs[0].secs, 3);
+  assert.equal(recs[0].data, undefined, 'the list never carries the audio');
+  const id = recs[0].id;
+  assert.equal((await snow.recordingData(id)).subarray(0, 4).toString(), 'RIFF');
+  await assert.rejects(() => snow.start({ day: '2026-12-03', time: '04:00', recording_id: 'nope' }), /deleted/);
+
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', place: 'the yard', recording_id: id, script: 'ignored when recorded' }, 'Night Guy');
+  at('2026-12-03T08:00:00Z');
+  await snow.tick();
+  const token = calls[0].url.split('/').pop();
+  const twiml = await snow.voiceTwiml(token);
+  assert.match(twiml, /<Gather [^>]*><Play>https:\/\/dispatch\.example\/voice\/rec\/[\w-]+\.wav<\/Play><Say[^>]*>Start at 4 AM\. Report to the yard\. Say yes, or press 1\. Say no, or press 2\.<\/Say><\/Gather>/);
+  assert.doesNotMatch(twiml, /Wakey|ignored/);
+  await assert.rejects(() => snow.removeRecording(id), /running uses it/);
+  await snow.cancel(c.id);
+
+  const all = await snow.start({ day: '2026-12-03', time: '04:00', place: 'the yard', recording_id: id, recording_all: true }, 'Night Guy');
+  at('2026-12-03T08:31:00Z');
+  await snow.tick();
+  const tok2 = calls[calls.length - 1].url.split('/').pop();
+  assert.match(await snow.voiceTwiml(tok2), /<Play>[^<]+\.wav<\/Play><Say[^>]*>Say yes, or press 1\. Say no, or press 2\.<\/Say><\/Gather>/, 'the recording says it all: just "press 1" after it');
+  await snow.cancel(all.id);
+  assert.equal((await snow.removeRecording(id)).length, 0);
+});
+
+test('the overnight login can record a message and pick the call voice', async (t) => {
+  const db = await testDb(t);
+  const { createUser } = require('../src/auth');
+  const { createDispatch } = require('../src/dispatch');
+  const { createApp } = require('../src/server');
+  const { createVoice } = require('../src/voice');
+  await createUser(db, { email: 'night@test.ca', name: 'Night', password: 'password123', role: 'snow' });
+  const fetchImpl = async (url) => (String(url).endsWith('/voices')
+    ? { ok: true, json: async () => ({ voices: [{ voice_id: 'v1', name: 'Nicole', preview_url: 'https://x/n.mp3', labels: { gender: 'female' } }] }) }
+    : { ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+  const voice = createVoice(db, { key: 'k', fetchImpl });
+  const snow = createSnow(db, { voice, publicUrl: 'https://dispatch.example', live: false });
+  snow.voice = voice;
+  const server = createApp({ db, dispatch: createDispatch(db), snow }).listen(0);
+  t.after(() => server.close());
+  const base = `http://localhost:${server.address().port}`;
+  const cookie = (await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'night@test.ca', password: 'password123' }) }))
+    .headers.get('set-cookie').split(';')[0];
+  const api = async (path, body, type = 'application/json') => {
+    const r = await fetch(base + '/api' + path, { method: body ? 'POST' : 'GET', headers: { cookie, 'Content-Type': type }, body: body && (Buffer.isBuffer(body) ? body : JSON.stringify(body)) });
+    return { status: r.status, data: await r.json() };
+  };
+  const v = await api('/snow/voices');
+  assert.equal(v.status, 200);
+  assert.equal(v.data.voices[0].name, 'Nicole');
+  assert.equal((await api('/snow/voice', { voice_id: 'v1', name: 'Nicole' })).data.voice_name, 'Nicole');
+  assert.equal((await api('/snow')).data.voice.voice_name, 'Nicole');
+  const saved = await api('/snow/recordings?name=Tonight', wav(2), 'audio/wav');
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data[0].name, 'Tonight');
+  const audio = await fetch(`${base}/voice/rec/${saved.data[0].id}.wav`);
+  assert.equal(audio.status, 200, 'the phone system fetches it with no login');
+  assert.equal(audio.headers.get('content-type'), 'audio/wav');
+  assert.equal((await fetch(`${base}/voice/rec/nope.wav`)).status, 404);
+  assert.equal((await api(`/snow/recordings/${saved.data[0].id}/remove`, {})).data.length, 0);
+});

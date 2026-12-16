@@ -408,6 +408,17 @@ CREATE TABLE IF NOT EXISTS snow_call_people (
   via TEXT NOT NULL DEFAULT ''
 );
 
+-- Messages the overnight person records on their phone (src/snow.js): played at the start of a call instead of the
+-- usual opening (or as the whole message). WAV, so the phone system can play it. The id is the key in its address.
+CREATE TABLE IF NOT EXISTS snow_recordings (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  secs REAL NOT NULL DEFAULT 0,
+  data BLOB NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Recorded lines in an ElevenLabs voice (src/voice.js): each line recorded once, kept and reused by every call.
 CREATE TABLE IF NOT EXISTS voice_clips (
   id TEXT PRIMARY KEY,
@@ -504,6 +515,9 @@ const ADDED_COLUMNS = {
   // Snow call-outs: the key in the address of their recorded words, and which voice they used.
   snow_calls: {
     audio_key: "TEXT NOT NULL DEFAULT ''",
+    // Their own recorded message (snow_recordings), and whether it says everything (skip the start time and place).
+    recording_id: "TEXT NOT NULL DEFAULT ''",
+    recording_all: 'INTEGER NOT NULL DEFAULT 0',
     voice: "TEXT NOT NULL DEFAULT ''",
     cleared_at: 'TEXT', // taken off the Snow call screen ("Clear the board")
     script: "TEXT NOT NULL DEFAULT ''", // the dispatcher's own opening for this call-out ('' = the usual one)

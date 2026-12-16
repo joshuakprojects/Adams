@@ -260,3 +260,27 @@ details.more[open] summary::after { transform: rotate(-135deg); margin-top: 4px;
 .sa-toast { position: fixed; left: 50%; bottom: calc(104px + var(--safe-b)); transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 16px;
   font-weight: 650; font-size: 15px; opacity: 0; pointer-events: none; transition: all .2s; z-index: 60; max-width: 90vw; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
 .sa-toast.on { opacity: 1; transform: translateX(-50%); }
+
+/* ---------- the message: record your own / the call voice ---------- */
+.tabs2.three { grid-template-columns: 1fr 1fr 1fr; }
+.tabs2 button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+.recbox { display: grid; gap: 12px; }
+.recbox.on { justify-items: center; text-align: center; padding: 8px 0; }
+.recbox audio { width: 100%; }
+.recdot { width: 18px; height: 18px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 0 rgba(239,68,68,.6); animation: recpulse 1.2s infinite; }
+@keyframes recpulse { 70% { box-shadow: 0 0 0 14px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+.rectime { font-size: 40px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.recbox.on .btn { width: 100%; }
+.reclist { display: grid; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.reclist > * + * { border-top: 1px solid var(--line); }
+.recrow { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 4px; }
+.recrow.on { background: color-mix(in srgb, var(--y) 7%, transparent); }
+.recpick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; color: inherit; text-align: left; padding: 6px; font: inherit; cursor: pointer; }
+.recpick .tick { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--s3); display: grid; place-items: center; flex: none; color: var(--on-y); }
+.recrow.on .recpick .tick { background: var(--y); border-color: var(--y); }
+.recpick .pp-t { min-width: 0; } .recpick .pp-t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recrow .iconbtn { width: 40px; height: 40px; }
+.recrow .iconbtn.sure { background: #ef4444; color: #fff; }
+.voicerow { display: flex; align-items: center; gap: 12px; }
+.voicerow > .i { color: var(--y); flex: none; }
+.sa-sheet-box .reclist { max-height: 55vh; overflow: auto; }
