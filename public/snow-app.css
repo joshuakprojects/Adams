@@ -284,3 +284,10 @@ details.more[open] summary::after { transform: rotate(-135deg); margin-top: 4px;
 .voicerow { display: flex; align-items: center; gap: 12px; }
 .voicerow > .i { color: var(--y); flex: none; }
 .sa-sheet-box .reclist { max-height: 55vh; overflow: auto; }
+.voicebox { background: var(--s2); border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; }
+.voicerow .pp-t { flex: 1; min-width: 0; }
+.voicerow small { color: var(--mut); }
+.btn.sm { min-height: 38px; padding: 6px 14px; font-size: 15px; width: auto; flex: none; }
+.voicebox .linkbtn { justify-self: start; display: inline-flex; align-items: center; gap: 5px; }
+.voicebox { color: var(--text); }
+.voicebox .pp-t b { white-space: normal; overflow: visible; }
