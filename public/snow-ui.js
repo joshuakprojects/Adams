@@ -239,12 +239,15 @@
     </div>`;
   }
 
+  let peopleOpen = false; // the crews list stays open when the screen redraws
+  document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.sn-people')) peopleOpen = e.target.open; }, true);
   function people() {
     const row = (s) => editing === s.id ? `<li class="sn-edit">${shovelerForm(s)}</li>`
       : `<li class="${s.active ? '' : 'inactive'}"><div><b>${esc(s.name)}</b>${s.note ? ` <span class="sn-tag">${esc(s.note)}</span>` : ''}
           <span class="muted">${esc(prettyPhone(s.phone))} · ${s.call_at ? `called at ${esc(sayHm(s.call_at))}` : `called ${s.call_ahead_min} min ahead`}${s.active ? '' : ' · not called'}</span>
           <div class="small ${s.setup_replied_at ? 'muted' : 'sn-warn-text'}">${s.setup_replied_at ? '✓ Replied SNOW and got our contact' : s.setup_texted_at ? '… Setup text sent: waiting for them to reply SNOW' : '⚠ Not sent the setup text yet'}</div></div>
-        <button class="btn tiny" data-snow-edit="${s.id}">Edit</button></li>`;
+        <span class="sn-rowbtns"><button class="btn tiny" data-snow="setup" data-scope="one" data-id="${s.id}" title="Text ${esc(s.name)} the setup text">${s.setup_texted_at ? 'Resend setup text' : 'Send setup text'}</button>
+        <button class="btn tiny" data-snow-edit="${s.id}">Edit</button></span></li>`;
     const all = data.shovelers.filter((s) => s.active);
     const notSent = all.filter((s) => !s.setup_texted_at).length;
     const groups = Object.entries(data.crews || { shovel: { name: 'Shovellers', start: '04:00' } }).map(([k, c]) => {
@@ -252,7 +255,7 @@
       return `<div class="sn-crew"><h4>${CREW_ICON(k, 18)} ${esc(c.name)} <span class="muted small">usually start ${esc(sayHm(c.start))} · ${list.filter((s) => s.active).length} people</span></h4>
         <ul class="sn-list">${list.map(row).join('') || '<li class="muted">Nobody yet.</li>'}</ul></div>`;
     }).join('');
-    return `<details class="sn-card sn-people" ${data.shovelers.length && !editing ? '' : 'open'}><summary><h3>Crews and phones <span class="muted">(${all.length})</span></h3>
+    return `<details class="sn-card sn-people" ${data.shovelers.length && !editing && !peopleOpen ? '' : 'open'}><summary><h3>Crews and phones <span class="muted">(${all.length})</span></h3>
         ${notSent ? `<span class="pill warn">${notSent} not set up</span>` : ''}</summary>
       <div class="sn-setup"><p><b>So the call rings at 3 AM:</b> phones often silence or flag calls from numbers that aren't saved. <b>Send setup text</b> asks each person to reply SNOW
         (replying tells their phone we're not spam). Then they're sent our number${data.number ? ` (${esc(data.number)})` : ''} to save as "Adams Bros Snow Call", and how to make it a Favourite so it rings through Do Not Disturb.</p>
@@ -424,7 +427,7 @@
         editing = null;
         toast('Removed (their past call-outs stay in the history)');
       } else if (act === 'setup') {
-        const ids = b.dataset.scope === 'all' ? active().map((s) => s.id) : active().filter((s) => !s.setup_texted_at).map((s) => s.id);
+        const ids = b.dataset.scope === 'one' ? [Number(b.dataset.id)] : b.dataset.scope === 'all' ? active().map((s) => s.id) : active().filter((s) => !s.setup_texted_at).map((s) => s.id);
         if (!ids.length) return toast('Everyone already has it');
         const out = await api('/snow/setup-text', { method: 'POST', body: { ids } });
         toast(`Setup text sent to ${out.results.filter((r) => r.ok).length}`);

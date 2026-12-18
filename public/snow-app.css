@@ -293,3 +293,4 @@ details.more[open] summary::after { transform: rotate(-135deg); margin-top: 4px;
 .voicebox .pp-t b { white-space: normal; overflow: visible; }
 .snow-app .sh-del { color: var(--no); }
 .snow-app .sh-del.sure { background: var(--no); color: #fff; border-color: transparent; }
+.setupline { display: grid; gap: 6px; padding-top: 4px; }
