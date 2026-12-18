@@ -576,3 +576,33 @@ test('the saved message: their own words lose a typed "press 1", and the time an
   assert.doesNotMatch(twiml, /Start at|Report to/);
   await snow.cancel(c.id);
 });
+
+test('short of people: call more on the same call-out, from any crew, even after it finished', async (t) => {
+  const { snow, at, calls, texts, bob, sue } = await setup(t);
+  const pat = await snow.saveShoveler({ name: 'Pat Plow', phone: '705-555-0303', call_ahead_min: 60, crew: 'plow' });
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', mode: 'now', shovelers: [bob.id], need: 0 }, 'Night Guy');
+  assert.equal(calls.length, 1);
+  await snow.handleReply('+17055550301', '2'); // Bob can't: the call-out is finished, one short
+  assert.equal((await snow.get(c.id)).status, 'done');
+  await assert.rejects(() => snow.addPeople(c.id, [bob.id]), /Tick who to call/, 'already on it');
+  const more = await snow.addPeople(c.id, [sue.id, pat.id], 'Night Guy');
+  assert.equal(more.status, 'running', 'opened again');
+  assert.deepEqual(more.people.map((p) => p.name).sort(), ['Bob Smith', 'Pat Plow', 'Sue Lee']);
+  assert.equal(calls.length, 3, 'both phoned right away');
+  assert.ok(texts.some((x) => x.to === '+17055550302' && /Reply 1/.test(x.body)));
+  await snow.handleReply('+17055550303', '1');
+  assert.equal((await snow.get(c.id)).people.find((p) => p.name === 'Pat Plow').status, 'coming');
+  at('2026-12-03T13:00:00Z'); // 8 AM: long after the start
+  await snow.cancel(c.id).catch(() => {});
+  await assert.rejects(() => snow.addPeople(c.id, [bob.id]), /cancelled|over/);
+});
+
+test('with a number needed: adding more raises it, so the new ones are not told "not needed"', async (t) => {
+  const { snow, bob, sue } = await setup(t);
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', mode: 'now', shovelers: [bob.id, sue.id], need: 1 }, 'Night Guy');
+  await snow.handleReply('+17055550301', '1'); // Bob: enough
+  const pat = await snow.saveShoveler({ name: 'Pat', phone: '705-555-0304', call_ahead_min: 60 });
+  const more = await snow.addPeople(c.id, [pat.id]);
+  assert.equal(more.need, 2);
+  assert.equal(more.people.find((p) => p.name === 'Pat').status, 'calling');
+});

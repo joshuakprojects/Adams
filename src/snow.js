@@ -187,6 +187,37 @@ function createSnow(db, {
     return get(callId);
   }
 
+  /**
+   * Call more people on a call-out (short of people, and the standby list is used up): anyone not already on it, from any
+   * crew, is phoned and texted right away. A call-out that just finished is opened again (until 3 hours after its start).
+   */
+  async function addPeople(callId, ids, userName = '') {
+    const call = await db.get('SELECT * FROM snow_calls WHERE id = ?', Number(callId));
+    if (!call) throw new SnowError('No such snow call', 404);
+    if (call.status === 'cancelled') throw new SnowError('That call-out was cancelled: start a new one');
+    if (call.status !== 'running' && fromSql(call.start_at).getTime() < now().getTime() - 3 * 3600e3) throw new SnowError('That call-out is over: start a new one');
+    if (call.status !== 'running' && await db.get("SELECT id FROM snow_calls WHERE status = 'running' AND crew = ?", crewOf(call.crew))) {
+      throw new SnowError(`A newer ${CREWS[crewOf(call.crew)].name.toLowerCase()} call is running: add them to that one`);
+    }
+    const already = new Set((await db.all('SELECT shoveler_id FROM snow_call_people WHERE call_id = ?', call.id)).map((r) => Number(r.shoveler_id)));
+    const pick = [...new Set((Array.isArray(ids) ? ids : []).map(Number))].filter((id) => !already.has(id));
+    const people = [];
+    for (const id of pick) { const s = await db.get('SELECT * FROM shovelers WHERE id = ?', id); if (s) people.push(s); }
+    if (!people.length) throw new SnowError('Tick who to call');
+    // Wanting more than were asked for: raise how many are needed, so the new ones aren't told "not needed".
+    const coming = Number((await db.get("SELECT COUNT(*) AS n FROM snow_call_people WHERE call_id = ? AND status = 'coming'", call.id)).n);
+    if (Number(call.need) && coming + people.length > Number(call.need)) await db.run('UPDATE snow_calls SET need = ? WHERE id = ?', coming + people.length, call.id);
+    if (call.status !== 'running') await db.run("UPDATE snow_calls SET status = 'running', finished_at = NULL, cleared_at = NULL WHERE id = ?", call.id);
+    for (const p of people) {
+      await db.run(`INSERT INTO snow_call_people (call_id, shoveler_id, name, phone, due_at, token, status) VALUES (?, ?, ?, ?, ?, ?, 'waiting')`,
+        call.id, p.id, p.name, p.phone, sqlTime(now()), crypto.randomBytes(12).toString('base64url'));
+    }
+    console.log(`Snow call ${call.id}: ${people.map((p) => p.name).join(', ')} added by ${userName || 'someone'}`);
+    active = true;
+    await tick();
+    return get(call.id);
+  }
+
   /** Every call-out still running (one per crew at most), newest first. */
   async function running() {
     const rows = await db.all("SELECT id FROM snow_calls WHERE status = 'running' ORDER BY id DESC");
@@ -752,7 +783,7 @@ function createSnow(db, {
       + 'Then make it a Favourite so the call rings through Do Not Disturb at night.' };
   }
 
-  return { savedMessage, saveMessage, removeCall, saveRecording, listRecordings, removeRecording, recordingData, reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
+  return { addPeople, savedMessage, saveMessage, removeCall, saveRecording, listRecordings, removeRecording, recordingData, reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice, live: () => live };
 }
 

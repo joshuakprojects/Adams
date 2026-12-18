@@ -699,6 +699,7 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     return out;
   }));
   api.post('/snow/:id/cancel', needSnow, json((req) => snow.cancel(req.params.id)));
+  api.post('/snow/:id/add', needSnow, json((req) => snow.addPeople(req.params.id, req.body?.shovelers, req.user.name || req.user.email)));
   api.post('/snow/:id/clear', needSnow, json((req) => snow.clear(req.params.id)));
   api.post('/snow/people/:id', needSnow, json((req) => snow.act(req.params.id, String(req.body?.action || ''), req.user.name || req.user.email)));
   // History: who picked up, who missed the call, who came in. ?from=&to= (YYYY-MM-DD), optional &crew=.
