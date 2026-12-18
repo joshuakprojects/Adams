@@ -322,3 +322,4 @@ details.more[open] summary::after { transform: rotate(-135deg); margin-top: 4px;
 @media (prefers-color-scheme: light) { .msgcard .msgchange, .msgcard .msgtop > .i { color: var(--blue); } }
 .msgedit textarea { font-size: 16.5px; color: var(--text); border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--s2); resize: vertical; min-height: 84px; }
 .msgedit textarea:focus { outline: 0; border-color: var(--y); box-shadow: 0 0 0 3px color-mix(in srgb, var(--y) 25%, transparent); }
+.sa-sheet-box .lbl { display: flex; align-items: center; gap: 6px; }

@@ -486,6 +486,7 @@
         ${!isRun && called.length ? `<div class="mark">${I('check', 15)} A yes counts as came in. Tap anyone who said yes but didn't show, or came without saying yes.</div>` : ''}
       </div>
       ${list}
+      ${canAdd(c) ? `<button class="btn y big" data-add-to="${c.id}">${I('plus', 18)} Call more people</button>` : ''}
       ${isRun ? `<button class="btn red big" data-cancel="${c.id}">${I('stop', 18)} Cancel the ${esc(c.crew_name.toLowerCase())} call-out</button>`
         : `<button class="btn ghost" data-clear="${c.id}">${I('check', 16)} Done checking: clear this off the screen</button>`}
     </section>`;
@@ -496,6 +497,27 @@
     const lasts = (data.lasts || []).filter((c) => !crewsRunning.has(c.crew));
     if (!runs.length && !lasts.length) return `<div class="card empty big">${I('phone', 34)}<b>No call-outs right now</b>Start one from the Call tab.<button class="btn y" data-go="call">Start a call-out</button></div>`;
     return runs.map(callCard).join('') + (lasts.length ? `${runs.length ? sec('Last call-outs') : ''}${lasts.map(callCard).join('')}` : '');
+  }
+  // ---------- call more people on a call-out (short, and standby is used up) ----------
+  const canAdd = (c) => c.status === 'running'
+    || (c.status === 'done' && fromSql(c.start_at).getTime() > Date.now() - 3 * 3600e3 && !busy(c.crew));
+  const addPick = new Set();
+  function addSheet(callId) {
+    const c = [...running(), ...(data.lasts || [])].find((x) => x.id === callId);
+    if (!c) return;
+    const on = new Set(c.people.map((p) => p.shoveler_id));
+    const crews = [c.crew, ...Object.keys(data.crews).filter((k) => k !== c.crew)];
+    const groups = crews.map((k) => {
+      const ps = inCrew(k).filter((s) => !on.has(s.id));
+      return ps.length ? `<div class="lbl">${CREW_ICON(k, 16)} ${esc(crewName(k))}</div><div class="list">${ps.map((s) => `<button type="button" class="pp ${addPick.has(s.id) ? 'on' : ''}" data-add-who="${s.id}" aria-pressed="${addPick.has(s.id)}">${av(s.name)}
+          <span class="pp-t"><b>${esc(s.name)}</b><small>${esc(pretty(s.phone))}</small></span><span class="tick">${addPick.has(s.id) ? I('check', 18) : ''}</span></button>`).join('')}</div>` : '';
+    }).join('');
+    const n = addPick.size;
+    sheet(`<h3>Call more people</h3>
+      <div class="hint">Tick who else to call for the ${esc(c.crew_name.toLowerCase())} call-out (start ${esc(shortHm(c.start_time))}). They're phoned and texted right away, and show on this list.</div>
+      ${groups || '<div class="card empty">Everyone is already on this call-out. Add someone new under Crews.</div>'}
+      <div class="acts"><button class="btn y big" data-add-go="${c.id}" ${n ? '' : 'disabled'}>${I('phone', 18)} ${n ? `Call ${n} now` : 'Tick who to call'}</button>
+        <button class="btn big ghost" data-close>Cancel</button></div>`);
   }
   function personSheet(callId, personId) {
     const c = [...running(), ...(data.lasts || []), ...(hist.data?.calls || [])].find((x) => x.id === callId);
@@ -697,6 +719,18 @@
         if (draft?.recording_id === d.recDel) draft.recording_id = recs[0]?.id || '';
         data.message = (await api('/snow')).message; // if it was the saved one, calls go back to the usual message
         return render();
+      }
+      if (d.addTo) { addPick.clear(); return addSheet(Number(d.addTo)); }
+      if (d.addWho) {
+        buzz(); const id = Number(d.addWho); if (addPick.has(id)) addPick.delete(id); else addPick.add(id);
+        const box = $('.sa-sheet-box'); const y = box.scrollTop;
+        const cid = Number($('[data-add-go]').dataset.addGo); addSheet(cid); box.scrollTop = y; return;
+      }
+      if (d.addGo) {
+        t.disabled = true; t.textContent = 'Calling…';
+        try { await api(`/snow/${d.addGo}/add`, { body: { shovelers: [...addPick] } }); } catch (err) { t.disabled = false; t.textContent = 'Try again'; throw err; }
+        const n = addPick.size; addPick.clear(); closeSheet(); buzz(); toast(`Calling ${n} more`);
+        await load(); return render();
       }
       if (d.voicePick !== undefined) return voicePicker();
       if (d.voiceFinish !== undefined) { vsetup.error = ''; return finishVoice(); }
