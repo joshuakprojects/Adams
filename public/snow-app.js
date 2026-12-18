@@ -484,6 +484,8 @@
         <label class="field">Note (optional)<input name="note" value="${esc(s?.note || '')}" maxlength="80" placeholder="e.g. Sidewalk blower"></label>
         ${s ? `<label class="switch"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}><span></span>Call them</label>` : ''}
         <button class="btn y big" type="submit">Save</button>
+        ${s ? `<div class="setupline"><span class="hint">${s.setup_replied_at ? '✓ Replied SNOW and has our contact' : s.setup_texted_at ? 'Setup text sent: waiting for them to reply SNOW' : 'Not sent the setup text yet'}</span>
+          <button class="btn ghost big" type="button" data-setup-one="${s.id}">${I('send', 16)} ${s.setup_texted_at ? 'Send the setup text again' : `Send ${esc(s.name.split(' ')[0])} the setup text`}</button></div>` : ''}
         ${s ? `<button class="btn red big" type="button" data-remove="${s.id}">Remove ${esc(s.name)}</button>` : ''}
         <button class="btn big ghost" type="button" data-close>Cancel</button>
       </form>`);
@@ -563,6 +565,13 @@
       if (d.reportSend !== undefined) {
         const out = await api('/snow/report/send', { method: 'POST' });
         toast(out.sent ? `Sent to ${out.sent}` : (out.reason || 'Nothing to send')); return;
+      }
+      if (d.setupOne) {
+        t.disabled = true;
+        const out = await api('/snow/setup-text', { body: { ids: [Number(d.setupOne)] } });
+        const r = out.results[0];
+        if (!r?.ok) { t.disabled = false; return toast(r?.error || 'Not sent'); }
+        closeSheet(); toast(`Setup text sent to ${r.name.split(' ')[0]}`); await load(); return render();
       }
       if (d.setup !== undefined) {
         const ids = data.shovelers.filter((s) => s.active && !s.setup_texted_at).map((s) => s.id);

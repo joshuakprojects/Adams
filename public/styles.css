@@ -1353,3 +1353,4 @@ body.snow-only .vid-btn { display: inline-block !important; }
   .so-pacts { grid-column: 1 / -1; text-align: left; white-space: normal; }
   .so-search { width: 100%; }
 }
+.sn-rowbtns { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
