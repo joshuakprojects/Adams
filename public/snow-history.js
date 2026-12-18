@@ -80,6 +80,25 @@
         <span class="sh-counts">${!p.called ? '<span>Not called yet</span>' : `<span class="ok">Came in <b>${p.came_in}</b>/${p.called}</span>`}${p.no_show ? `<span class="bad">Didn't show <b>${p.no_show}</b></span>` : ''}${p.missed ? `<span class="bad">No answer <b>${p.missed}</b></span>` : ''}${p.said_no ? `<span>Said no <b>${p.said_no}</b></span>` : ''}</span>`, opts)).join('')}</div></section>`;
   }
 
+  /** Every call-out in these dates; a dispatcher or admin can delete one (a test call, or one started by mistake). */
+  function callouts(calls, st, h) {
+    if (!calls.length) return '';
+    const open = st.open === 'calls';
+    const called = (c) => c.people.filter((p) => !['cancelled', 'reserve'].includes(p.status) && !(p.status === 'not_needed' && !p.attempts));
+    return `<section class="sh-sec"><div class="sh-row ${open ? 'open' : ''}"><button type="button" class="sh-rowhead" data-sh-open="calls" aria-expanded="${open}">
+        <span class="sh-who"><b>🗂 Call-outs</b><span>${calls.length} in these dates${h.can_delete ? ' · delete test calls here' : ''}</span></span><span class="sh-arrow" aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+      ${open ? `<div class="sh-log">${calls.map((c) => {
+        const ppl = called(c);
+        const came = ppl.filter((p) => p.came_in === 1 || (p.came_in == null && p.status === 'coming')).length;
+        const done = ['done', 'cancelled'].includes(c.status);
+        return `<div class="sh-entry">
+          <span class="sh-ed"><b>${esc(dayLabel(c.day))} · ${esc(sayHm(c.start_time))}</b><span>${ICON(c.crew)} ${esc(c.crew_name)} · ${c.status === 'cancelled' ? 'cancelled' : done ? `${came} of ${ppl.length} came in` : 'still running'}</span></span>
+          <span></span>
+          ${h.can_delete && done ? `<button type="button" class="sh-fix sh-del" data-sh-del="${c.id}" aria-label="Delete the ${esc(dayLabel(c.day))} call-out">Delete</button>` : '<span></span>'}
+        </div>`;
+      }).join('')}${h.can_delete ? '<div class="sh-hint">Deleting a call-out takes it out of the history and the counts for good.</div>' : ''}</div>` : ''}</div></section>`;
+  }
+
   /**
    * h: the /api/snow/history answer. st: { range, crew, open }.
    * opts: { ranges: [[key, label]], personAttrs(p, call) → attributes for the Fix button (to correct a mark), hint, csv }.
@@ -94,7 +113,7 @@
     return `<div class="sh">${controls(h, st, ranges)}
       <div class="sh-sum"><div><b>${calls.length}</b><span>call-out${calls.length === 1 ? '' : 's'}</span></div><div class="ok"><b>${sum('came_in')}</b><span>came in</span></div>
         <div class="${sum('no_show') ? 'bad' : ''}"><b>${sum('no_show')}</b><span>didn't show</span></div><div class="${sum('missed') ? 'bad' : ''}"><b>${sum('missed')}</b><span>didn't answer</span></div><div class="${sum('said_no') ? 'warn' : ''}"><b>${sum('said_no')}</b><span>said no</span></div></div>
-      ${noShows(people, st, opts)}${saidNo(people, st, opts)}${leaderboard(people, st, opts)}${people.length ? everyone(people, st, opts) : ''}
+      ${noShows(people, st, opts)}${saidNo(people, st, opts)}${leaderboard(people, st, opts)}${people.length ? everyone(people, st, opts) : ''}${callouts(calls, st, h)}
       ${opts.csv ? `<a class="sh-csv" href="${esc(opts.csv)}" download>⬇ Download for Excel</a>` : ''}</div>`;
   }
 

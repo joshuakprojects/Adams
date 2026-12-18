@@ -611,6 +611,11 @@
       if (d.shCrew) { hist.crew = d.shCrew; hist.open = null; return render(); }
       if (d.shOpen) { hist.open = hist.open === d.shOpen ? null : d.shOpen; return render(); }
       if (d.shAlltop) { hist.allTop = !hist.allTop; return render(); }
+      if (d.shDel) {
+        if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.classList.add('sure'); t.textContent = 'Tap again to delete'; toast('Tap Delete again to delete it for good'); return; }
+        await api(`/snow/${d.shDel}/delete`, { method: 'POST' }); toast('Call-out deleted');
+        hist.data = null; await load(); return render();
+      }
     } catch (err) { toast(err.message); }
   });
   document.addEventListener('input', (e) => {

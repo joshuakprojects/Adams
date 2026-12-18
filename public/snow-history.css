@@ -55,3 +55,5 @@
 .crew-ic { display: inline-block; vertical-align: -0.2em; flex: none; }
 .sh-sum .warn { background: #fdf3e1; } .sh-sum .warn b { color: #a35f00; }
 .sh-flags .warn { background: #fdf3e1; color: #a35f00; font-weight: 700; }
+.sh-del { color: #b3261e; }
+.sh-del.sure { background: #b3261e; border-color: #b3261e; color: #fff; }
