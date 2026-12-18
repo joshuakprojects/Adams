@@ -663,15 +663,16 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   api.get('/snow/voices', needSnow, json(async () => ({ voices: await voice.voices(), ...(await voice.chosen()) })));
   api.post('/snow/voice', needSnow, json(async (req) => {
     const out = await voice.choose(req.body?.voice_id, req.body?.name);
-    // From the phone app: record the usual lines in the new voice now (in the background), so tonight's calls use it.
-    if (req.body?.record && out.voice_id && voice.configured) {
-      voice.recordUsual(await usualPlaces()).catch((err) => console.error('Recording the usual lines failed:', err.message));
-    }
+    // The phone app then records the usual lines a few at a time (POST /snow/voice/record with max), showing how far along it is.
     return out;
   }));
   // Record the usual lines once in the chosen voice (kept forever; after that calls need no ElevenLabs key).
   api.get('/snow/voice/library', needSnow, json(async () => voice.library(await usualPlaces())));
-  api.post('/snow/voice/record', needSnow, json(async () => voice.recordUsual(await usualPlaces())));
+  api.post('/snow/voice/record', needSnow, json(async (req) => {
+    // max: a few at a time (the phone app); none given (the desktop): all of them.
+    const max = Number(req.body?.max) > 0 ? Math.min(10, Math.round(Number(req.body.max))) : Infinity;
+    return voice.recordUsual(await usualPlaces(), max);
+  }));
   api.post('/snow/voice/preview', needSnow, h(async (req, res) => {
     const P = require('./voice').PHRASES;
     const text = String(req.body?.text || [P.intro, P.start('04:00'), P.place('the yard'), P.press].join(' ')).slice(0, 600);

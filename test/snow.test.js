@@ -55,7 +55,7 @@ test('snow call: each shoveler phoned and texted at their own call-ahead time; k
   const token = calls[0].url.split('/').pop();
   const twiml = await snow.voiceTwiml(token);
   assert.match(twiml, /<Gather input="dtmf speech" numDigits="1"[^>]*action="\/voice\/snow\/[\w-]+\/answer"/);
-  assert.match(twiml, /Wakey wakey, eggs and bakey! Are you available to shovel this morning\? Start at 4 AM\. Report to the yard\. Bring your own shovel\. Say yes, or press 1\. Say no, or press 2\./);
+  assert.match(twiml, /This is Adams Brothers calling, are you available for snow removal\? Start at 4 AM\. Report to the yard\. Bring your own shovel\. Say yes, or press 1\. Say no, or press 2\./);
   assert.match(await snow.voiceAnswer(token, '1'), /Thank you\. See you there\. Start at 4 AM\. Report to the yard\./);
   await snow.voiceStatus(token, 'completed'); // after pressing 1: stays "coming"
 
@@ -182,8 +182,11 @@ test('ElevenLabs voice: the usual lines are recorded once and kept; calls then n
   assert.deepEqual((await voice.voices()).map((v) => v.name), ['Adam', 'Zoe']);
   await assert.rejects(() => voice.recordUsual(['the yard']), /Pick a voice/);
   await voice.choose('v1', 'Adam');
+  const few = await voice.recordUsual(['the yard'], 3); // the phone app: a few at a time
+  assert.equal(few.made, 3);
+  assert.equal(few.recorded, 3);
   const made = await voice.recordUsual(['the yard']);
-  assert.equal(made.made, made.usual);
+  assert.equal(made.made + 3, made.usual);
   assert.equal(made.recorded, made.usual);
   assert.ok(spoken.includes('Start at 4:30 AM.') && spoken.includes('Report to the yard.'));
   const once = spoken.length;
@@ -200,7 +203,7 @@ test('ElevenLabs voice: the usual lines are recorded once and kept; calls then n
   const twiml = await snow.voiceTwiml(row.token);
   const plays = [...twiml.matchAll(/<Play>https:\/\/dispatch\.example\/voice\/clip\/([\w-]+)\.mp3<\/Play>/g)].map((m) => m[1]);
   assert.ok(plays.length >= 8, twiml); // greeting, time, place, press — twice
-  assert.equal((await snow.audio(plays[0])).toString(), 'MP3:Wakey wakey, eggs and bakey! Are you available to shovel this morning?');
+  assert.equal((await snow.audio(plays[0])).toString(), 'MP3:This is Adams Brothers calling, are you available for snow removal?');
   // The one-off note was never recorded and there's no key: just that part in the standard voice.
   assert.match(twiml, /<Say voice="Polly\.Joanna-Neural">Bring a scraper\.<\/Say>/);
   assert.doesNotMatch(await snow.voiceAnswer(row.token, '1'), /<Say/);
@@ -219,7 +222,7 @@ test('ElevenLabs voice: the usual lines are recorded once and kept; calls then n
     voice: { chosen: async () => ({ voice_id: 'v1' }), ensure: async () => { throw new Error('502'); }, clip: async () => null } });
   const c3 = await down.start({ day: '2026-12-03', time: '04:00' });
   const tok = (await db.get('SELECT token FROM snow_call_people WHERE call_id = ?', c3.id)).token;
-  assert.match(await down.voiceTwiml(tok), /<Say voice="Polly\.Joanna-Neural">Wakey wakey, eggs and bakey! Are you available to shovel this morning\? Start at 4 AM/);
+  assert.match(await down.voiceTwiml(tok), /<Say voice="Polly\.Joanna-Neural">This is Adams Brothers calling, are you available for snow removal\? Start at 4 AM/);
 });
 
 test('snow call: only the ticked shovelers; results stay on screen after; setup text and contact card', async (t) => {
@@ -261,7 +264,7 @@ test("snow call: the dispatcher's own opening replaces the usual one; time, plac
   await snow.tick();
   const twiml = await snow.voiceTwiml(calls[0].url.split('/').pop());
   assert.match(twiml, /Big storm last night, we need everyone\. Start at 5:30 AM\. Report to the plaza\. Say yes, or press 1\. Say no, or press 2\./);
-  assert.doesNotMatch(twiml, /Wakey/);
+  assert.doesNotMatch(twiml, /Adams Brothers calling/);
 });
 
 test('crews: plowers and shovellers are called separately, each its own call-out; a set call time; plow wording', async (t) => {
@@ -287,7 +290,7 @@ test('crews: plowers and shovellers are called separately, each its own call-out
   await snow.tick();
   assert.equal(calls.length, 1);
   assert.match(texts[0].body, /^ADAMS BROS PLOW CALL: start 3 AM/);
-  assert.match(await snow.voiceTwiml(calls[0].url.split('/').pop()), /Are you available to plow this morning\?/);
+  assert.match(await snow.voiceTwiml(calls[0].url.split('/').pop()), /are you available for snow removal\?/);
 });
 
 test('who came in: marked from the screen after the call; history and the spreadsheet show answers and who came', async (t) => {
@@ -492,7 +495,7 @@ test('their own recorded message: played in place of the opening, or as the whol
   const token = calls[0].url.split('/').pop();
   const twiml = await snow.voiceTwiml(token);
   assert.match(twiml, /<Gather [^>]*><Play>https:\/\/dispatch\.example\/voice\/rec\/[\w-]+\.wav<\/Play><Say[^>]*>Start at 4 AM\. Report to the yard\. Say yes, or press 1\. Say no, or press 2\.<\/Say><\/Gather>/);
-  assert.doesNotMatch(twiml, /Wakey|ignored/);
+  assert.doesNotMatch(twiml, /Adams Brothers calling|ignored/);
   await assert.rejects(() => snow.removeRecording(id), /running uses it/);
   await snow.cancel(c.id);
 

@@ -262,7 +262,7 @@
     const v = data.voice || {};
     const opt = (k, title, sub) => `<button type="button" class="msgopt ${m.kind === k ? 'on' : ''}" data-mk="${k}" aria-pressed="${m.kind === k}">
         <span class="radio"></span><span class="pp-t"><b>${title}</b><small>${sub}</small></span></button>`;
-    const vState = v.voice_id && v.usual ? (v.recorded >= v.usual ? 'Ready' : `Setting up this voice (${v.recorded} of ${v.usual} lines done). Calls still go out meanwhile.`) : '';
+    if (voiceIncomplete() && !vsetup.running && !vsetup.error) setTimeout(finishVoice, 0);
     const hear = m.kind === 'rec' && m.recording_id ? `<button type="button" class="btn ghost" data-rec-play="${esc(m.recording_id)}">${I('play', 16)} Play your recording</button>`
       : v.configured ? `<button type="button" class="btn ghost" data-msg-hear>${I('play', 16)} Hear it in the call voice</button>` : '';
     return `<div class="msgtab">
@@ -286,13 +286,39 @@
       ${sec('3. It always ends with')}
       <div class="card"><div class="says lock">“${esc(p.press || '')}”</div><div class="hint">So they can answer. You don't need to say this yourself.</div></div>
       ${sec('Call voice')}
-      <div class="card"><div class="voicerow">${I('voice', 22)}<div class="pp-t"><b>${esc(voiceName())}</b><small>${esc(vState || 'Reads the time, place and the ending')}</small></div>
+      <div class="card"><div class="voicerow">${I('voice', 22)}<div class="pp-t"><b>${esc(voiceName())}</b><small id="v-state">${voiceState()}</small></div>
         ${v.configured ? '<button type="button" class="btn ghost sm" data-voice-pick>Change</button>' : ''}</div>
         ${v.configured ? '' : '<div class="hint">To choose a natural-sounding voice, the office adds an ElevenLabs key to the app.</div>'}</div>
       ${sec("They'll hear")}
       <div class="card"><div class="says" id="m-says">“${esc(callWords(m))}”</div>${hear}</div>
       </div>
       <div class="go">${saveBar()}</div>`;
+  }
+  // Setting up a new voice: its usual lines are recorded a few at a time while the app is open, with a count.
+  const vsetup = { running: false, error: '' };
+  const voiceIncomplete = () => { const v = data.voice || {}; return !!(v.configured && v.voice_id && v.usual && v.recorded < v.usual); };
+  function voiceState() {
+    const v = data.voice || {};
+    if (!v.voice_id) return 'Reads the time, place and the ending';
+    if (!voiceIncomplete()) return 'Ready';
+    if (vsetup.running) return `Setting up this voice: ${v.recorded} of ${v.usual} lines… Keep the app open.`;
+    if (vsetup.error) return `Setup stopped at ${v.recorded} of ${v.usual} lines: ${esc(vsetup.error)} <button type="button" class="linkbtn" data-voice-finish>Try again</button>`;
+    return `${v.recorded} of ${v.usual} lines set up <button type="button" class="linkbtn" data-voice-finish>Finish setting up</button>`;
+  }
+  const showVoiceState = () => { const el = $('#v-state'); if (el) el.innerHTML = voiceState(); };
+  async function finishVoice() {
+    if (vsetup.running || !voiceIncomplete()) return;
+    vsetup.running = true; vsetup.error = ''; showVoiceState();
+    try {
+      for (;;) {
+        const out = await api('/snow/voice/record', { body: { max: 3 } });
+        Object.assign(data.voice, { recorded: out.recorded, usual: out.usual });
+        showVoiceState();
+        if (out.recorded >= out.usual || !out.made) break;
+      }
+    } catch (err) { vsetup.error = err.message; }
+    vsetup.running = false; showVoiceState();
+    if (!voiceIncomplete()) toast(`${voiceName()} is ready for the calls`);
   }
   const saveBar = () => (msgDirty()
     ? `<button class="btn y big" data-msg-save>${I('check', 20)} Save message</button><button type="button" class="linkbtn" data-msg-undo>Undo changes</button>`
@@ -673,13 +699,13 @@
         return render();
       }
       if (d.voicePick !== undefined) return voicePicker();
+      if (d.voiceFinish !== undefined) { vsetup.error = ''; return finishVoice(); }
       if (d.voiceSample) return play(d.voiceSample);
       if (d.voiceUse !== undefined) {
-        await api('/snow/voice', { body: { voice_id: d.voiceUse, name: d.voiceName, record: true } });
-        closeSheet(); toast(d.voiceUse ? `Voice changed to ${d.voiceName}. Getting it ready for the calls…` : 'Using the standard phone voice');
-        await load(); render();
-        if (d.voiceUse) setTimeout(() => load().then(() => { if (view === 'message' && rec.state !== 'recording' && !msgDirty()) render(); }).catch(() => {}), 20000);
-        return;
+        await api('/snow/voice', { body: { voice_id: d.voiceUse, name: d.voiceName } });
+        closeSheet(); toast(d.voiceUse ? `Voice changed to ${d.voiceName}` : 'Using the standard phone voice');
+        const keep = draft; await load(); draft = keep; vsetup.error = ''; render();
+        return finishVoice();
       }
       if (d.shRange) { hist.range = d.shRange; hist.data = null; return render(); }
       if (d.shCrew) { hist.crew = d.shCrew; hist.open = null; return render(); }
