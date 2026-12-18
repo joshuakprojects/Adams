@@ -73,7 +73,7 @@
   let me = null;
   let data = null;
   let view = 'call';
-  const form = { crew: '', crewTouched: false, time: '04:00', day: '', dayTouched: false, pick: new Set(), need: null, place: '', note: '', script: '', now: false, notify: '', msg: 'usual', recId: '', recAll: false };
+  const form = { crew: '', crewTouched: false, time: '04:00', day: '', dayTouched: false, pick: new Set(), need: null, place: '', note: '', now: false, notify: '' };
   const hist = { range: 'season', crew: 'all', data: null, open: null };
   const crewName = (k) => data?.crews?.[k]?.name || 'Shovellers';
   const crewOne = (k, n) => (n === 1 ? (data?.crews?.[k]?.one || 'person') : crewName(k).toLowerCase());
@@ -82,7 +82,7 @@
   const busy = (k) => running().find((c) => c.crew === k);
 
   async function load() {
-    data = await api('/snow');
+    [data, recs] = await Promise.all([api('/snow'), api('/snow/recordings').catch(() => recs)]);
     if (!form.crew) {
       form.crew = Object.keys(data.crews).find((k) => !busy(k) && inCrew(k).length) || 'shovel';
       form.time = data.crews[form.crew]?.start || '04:00';
@@ -91,7 +91,7 @@
       const free = Object.keys(data.crews).find((k) => !busy(k) && inCrew(k).length);
       if (free) setCrew(free, false);
     }
-    if (!form.day) { form.day = nextDay(form.time); form.place = data.place || 'the yard, 116 William St'; form.notify = (data.notify || []).join(', '); }
+    if (!form.day) { form.day = nextDay(form.time); form.notify = (data.notify || []).join(', '); }
     $('#sa-test').hidden = data.live !== false;
     const n = running().length;
     $('#sa-live-n').hidden = !n; $('#sa-live-n').textContent = n;
@@ -106,6 +106,11 @@
 
   // ---------- views ----------
   function go(v) {
+    if (view === 'message' && v !== 'message' && msgDirty()) {
+      if (!confirm("You haven't saved your message changes. Leave without saving?")) return;
+      draft = null;
+    }
+    if (v === 'message' && !msgDirty()) draft = null;
     view = v;
     document.querySelectorAll('.sa-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
     document.body.dataset.view = v;
@@ -114,7 +119,7 @@
   }
   function render() {
     if (!data) return;
-    main.innerHTML = view === 'live' ? liveView() : view === 'crews' ? crewsView() : view === 'history' ? historyView() : callView();
+    main.innerHTML = view === 'live' ? liveView() : view === 'message' ? messageView() : view === 'crews' ? crewsView() : view === 'history' ? historyView() : callView();
   }
   const sec = (title, right = '') => `<div class="sec"><h2>${title}</h2>${right}</div>`;
 
@@ -132,15 +137,6 @@
   }
   const ticked = () => inCrew(form.crew).filter((s) => form.pick.has(s.id));
   const needNow = () => { const n = form.need ?? data.crews[form.crew]?.need ?? 0; return n && n < ticked().length ? n : 0; };
-  function callWords() {
-    const p = data.phrases || {};
-    const punct = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
-    const script = form.msg === 'type' ? form.script.replace(/\s+/g, ' ').trim() : '';
-    const rec = recChosen();
-    if (rec && form.recAll) return `[your recording: ${rec.name}] ${p.press}`;
-    return [rec ? `[your recording: ${rec.name}]` : script ? punct(script) : (p.intros?.[form.crew] || p.intro), `Start at ${shortHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`,
-      ...(form.note.trim() ? [punct(form.note.trim())] : []), p.press].join(' ');
-  }
   function runBanner() {
     const r = running();
     if (!r.length) return '';
@@ -192,12 +188,14 @@
         <div class="stepper"><button class="round" data-need-step="-1" aria-label="Fewer">${I('minus', 24)}</button><b>${n && n < sel.length ? n : 'All'}</b><button class="round" data-need-step="1" aria-label="More">${I('plus', 24)}</button></div>
         <div class="hint">${need ? `Phones ${need} first. If someone says no or misses it, the next one is called. Once ${need} say yes, the rest aren't called.` : 'Everyone ticked is phoned.'}
           ${n && n < sel.length ? ' <button class="linkbtn" data-need="0">Call everyone</button>' : ''}</div></div>` : ''}
-      <details class="card more" ${moreOpen ? 'open' : ''}><summary>${I('msg', 18)}<span>Message &amp; options</span></summary>
-        <label class="field">Where they report<input id="f-place" value="${esc(form.place)}" maxlength="120"></label>
-        <label class="field">Anything else to say (optional)<input id="f-note" value="${esc(form.note)}" maxlength="160" placeholder="e.g. Downtown route first"></label>
-        ${messagePicker()}
-        <div class="says" id="f-says"><b>They'll hear</b>“${esc(callWords())}”</div>
-        ${voiceRow()}
+      ${sec('The message')}
+      <button type="button" class="card msgcard" data-go="message" aria-label="Change the message">
+        <span class="msgtop">${I(savedMsg().kind === 'rec' ? 'mic' : 'msg', 18)}<b>${esc(msgLabel(savedMsg()))}</b><span class="msgchange">Change${I('chev', 16)}</span></span>
+        <span class="says" id="f-says">“${esc(callWords())}”</span>
+        <small class="msgvoice">${I('voice', 14)} ${esc(voiceName())}</small>
+      </button>
+      <details class="card more" ${moreOpen ? 'open' : ''}><summary>${I('edit', 18)}<span>More options</span></summary>
+        <label class="field">Anything else to say, just this time (optional)<input id="f-note" value="${esc(form.note)}" maxlength="160" placeholder="e.g. Downtown route first"></label>
         <label class="switch"><input type="checkbox" id="f-now" ${form.now ? 'checked' : ''}><span></span>Call them right now (not at their usual times)</label>
         <label class="field">Text me the results (optional)<input id="f-notify" value="${esc(form.notify)}" inputmode="tel" placeholder="Your cell"></label>
       </details>
@@ -213,7 +211,7 @@
     const start = at(form.day, form.time);
     const firstCall = new Date(Math.min(...sel.map((s) => dueFor(s, start).getTime())));
     sheet(`<div class="sheet-ic">${CREW_ICON(form.crew, 30)}</div><h3>Call ${need || sel.length} ${esc(crewOne(form.crew, need || sel.length))}?</h3>
-      <div class="facts"><div>${I('clock', 16)}<span>Start <b>${esc(whenText(start))}</b></span></div><div>${I('pin', 16)}<span>${esc(form.place || 'the yard')}</span></div>
+      <div class="facts"><div>${I('clock', 16)}<span>Start <b>${esc(whenText(start))}</b></span></div><div>${I('pin', 16)}<span>${esc(data.place || 'the yard')}</span></div>
         <div>${I('phone', 16)}<span>First call <b>${form.now ? 'right away' : `${esc(whenText(firstCall))} (${esc(fromNow(firstCall))})`}</b></span></div>
         ${need ? `<div>${I('users', 16)}<span>${sel.length - need} on standby</span></div>` : ''}</div>
       <div class="says"><b>They'll hear</b>“${esc(callWords())}”</div>
@@ -222,48 +220,114 @@
   async function startNow(btn) {
     btn.disabled = true; btn.textContent = 'Starting…';
     try {
-      await api('/snow/start', { body: { crew: form.crew, day: form.day, time: form.time, place: form.place, note: form.note, script: form.script,
-        mode: form.now ? 'now' : 'ahead', notify: form.notify, ...(recChosen() ? { recording_id: form.recId, recording_all: form.recAll, script: '' } : form.msg === 'type' ? {} : { script: '' }), need: needNow(), shovelers: ticked().map((s) => s.id) } });
+      const m = savedMsg();
+      await api('/snow/start', { body: { crew: form.crew, day: form.day, time: form.time, place: m.place, note: form.note,
+        script: m.kind === 'type' ? m.script : '', recording_id: m.kind === 'rec' ? m.recording_id : '', details: m.details,
+        mode: form.now ? 'now' : 'ahead', notify: form.notify, need: needNow(), shovelers: ticked().map((s) => s.id) } });
       buzz(); closeSheet(); toast(`${crewName(form.crew)} call started`);
       form.pick = new Set(); form.crewTouched = false; moreOpen = false;
       await load(); go('live');
     } catch (err) { btn.disabled = false; btn.textContent = 'Yes, start calling'; toast(err.message); }
   }
 
-  // ---------- the message: the usual opening, their own words (read out), or their own voice (recorded) ----------
-  let moreOpen = false; // "Message & options" stays open when the screen is redrawn
+  // ---------- the Message tab: how the call starts, the time and place, the voice ----------
+  let moreOpen = false; // "More options" stays open when the screen is redrawn
   document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.more')) moreOpen = e.target.open; }, true);
-  let recs = null; // saved recordings
+  let recs = []; // their saved recordings, newest first
   const rec = { state: 'idle', secs: 0, blob: null, url: '', stop: null, timer: null };
-  const recChosen = () => (form.msg === 'rec' && form.recId ? (recs || []).find((r) => r.id === form.recId) || null : null);
+  let draft = null; // changes on the Message tab, until Save
   const secsText = (n) => `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, '0')}`;
-  function loadRecs() { return api('/snow/recordings').then((r) => { recs = r; if (!form.recId && r[0]) form.recId = r[0].id; }); }
-  function messagePicker() {
-    const opts = [['usual', 'Usual'], ['type', 'Type it'], ['rec', 'Record it']];
-    return `<div class="field">The message<div class="tabs2 three">${opts.map(([k, l]) => `<button type="button" class="${form.msg === k ? 'on' : ''}" data-msg="${k}">${k === 'rec' ? I('mic', 16) : ''}${l}</button>`).join('')}</div></div>
-      ${form.msg === 'type' ? `<label class="field">Your own words (read out in the call voice)<textarea id="f-script" maxlength="300" placeholder="${esc(data.phrases?.intros?.[form.crew] || '')}">${esc(form.script)}</textarea></label>` : ''}
-      ${form.msg === 'rec' ? recorderBox() : ''}`;
+  const recName = (id) => recs.find((r) => r.id === id)?.name || 'your recording';
+  // Same as the server: "press 1 / press 2" is always said at the end, so it's left out of their own words.
+  const pressRe = /\bpress\s*(?:1|2|one|two)\b/i;
+  const cleanScript = (t) => String(t || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((x) => !pressRe.test(x)).join(' ').trim();
+  const savedMsg = () => ({ kind: 'usual', script: '', recording_id: '', details: true, ...(data.message || {}), place: data.place || 'the yard' });
+  const msgNow = () => draft || savedMsg();
+  const msgDirty = () => !!draft && ['kind', 'script', 'recording_id', 'details', 'place'].some((k) => String(draft[k]) !== String(savedMsg()[k]));
+  const msgLabel = (m) => (m.kind === 'rec' ? `Your recording: ${recName(m.recording_id)}` : m.kind === 'type' ? 'Your own words' : 'The usual message');
+  const voiceName = () => (data.voice?.voice_id ? (data.voice.voice_name || 'ElevenLabs voice') : 'Standard phone voice');
+  /** What the call says: how it starts, the time and place (unless turned off), and always "Say yes, or press 1…". */
+  function callWords(m = savedMsg()) {
+    const p = data.phrases || {};
+    const punct = (x) => (/[.!?]$/.test(x) ? x : `${x}.`);
+    const script = m.kind === 'type' ? cleanScript(m.script) : '';
+    const opening = m.kind === 'rec' && m.recording_id ? `[your recording: ${recName(m.recording_id)}]` : script ? punct(script) : (p.intros?.[form.crew] || p.intro);
+    const details = m.details ? [`Start at ${shortHm(form.time)}.`, `Report to ${String(m.place || '').trim() || 'the yard'}.`, ...(form.note.trim() ? [punct(form.note.trim())] : [])] : [];
+    return [opening, ...details, p.press].join(' ');
   }
-  function recorderBox() {
-    if (recs === null) { loadRecs().then(() => { if (view === 'call') render(); }).catch((err) => toast(err.message)); return '<div class="hint">Loading…</div>'; }
+  function messageView() {
+    if (!draft) draft = savedMsg();
+    const m = draft;
+    const p = data.phrases || {};
+    const v = data.voice || {};
+    const opt = (k, title, sub) => `<button type="button" class="msgopt ${m.kind === k ? 'on' : ''}" data-mk="${k}" aria-pressed="${m.kind === k}">
+        <span class="radio"></span><span class="pp-t"><b>${title}</b><small>${sub}</small></span></button>`;
+    const vState = v.voice_id && v.usual ? (v.recorded >= v.usual ? 'Ready' : `Setting up this voice (${v.recorded} of ${v.usual} lines done). Calls still go out meanwhile.`) : '';
+    const hear = m.kind === 'rec' && m.recording_id ? `<button type="button" class="btn ghost" data-rec-play="${esc(m.recording_id)}">${I('play', 16)} Play your recording</button>`
+      : v.configured ? `<button type="button" class="btn ghost" data-msg-hear>${I('play', 16)} Hear it in the call voice</button>` : '';
+    return `<div class="msgtab">
+      <p class="lead">This is what every call-out says, until you change it. Change it, then press <b>Save message</b>.</p>
+      ${sec('1. How the call starts')}
+      <div class="card msgopts">
+        ${opt('usual', 'The usual message', `“${esc(p.intros?.[form.crew] || p.intro || '')}”`)}
+        ${opt('type', 'Type your own words', 'Read out in the call voice')}
+        ${m.kind === 'type' ? `<div class="msgedit"><textarea id="m-script" maxlength="300" rows="3" placeholder="e.g. Big storm tonight, we need everyone.">${esc(m.script)}</textarea>
+          <div class="hint" id="m-scripthint">${scriptHint(m.script)}</div></div>` : ''}
+        ${opt('rec', 'Record your own voice', 'Up to a minute, from this phone')}
+        ${m.kind === 'rec' ? `<div class="msgedit">${recorderBox(m)}</div>` : ''}
+      </div>
+      ${sec('2. Then the time and place')}
+      <div class="card">
+        <label class="switch"><input type="checkbox" id="m-details" ${m.details ? 'checked' : ''}><span></span>Say the start time and where to report</label>
+        ${m.details ? `<div class="hint">“Start at ${esc(shortHm(form.time))}. Report to …” The time is each call-out's start time.</div>
+          <label class="field">Where they report<input id="m-place" value="${esc(m.place)}" maxlength="120"></label>`
+        : '<div class="hint">Off: make sure your message says when to start and where to go.</div>'}
+      </div>
+      ${sec('3. It always ends with')}
+      <div class="card"><div class="says lock">“${esc(p.press || '')}”</div><div class="hint">So they can answer. You don't need to say this yourself.</div></div>
+      ${sec('Call voice')}
+      <div class="card"><div class="voicerow">${I('voice', 22)}<div class="pp-t"><b>${esc(voiceName())}</b><small>${esc(vState || 'Reads the time, place and the ending')}</small></div>
+        ${v.configured ? '<button type="button" class="btn ghost sm" data-voice-pick>Change</button>' : ''}</div>
+        ${v.configured ? '' : '<div class="hint">To choose a natural-sounding voice, the office adds an ElevenLabs key to the app.</div>'}</div>
+      ${sec("They'll hear")}
+      <div class="card"><div class="says" id="m-says">“${esc(callWords(m))}”</div>${hear}</div>
+      </div>
+      <div class="go">${saveBar()}</div>`;
+  }
+  const saveBar = () => (msgDirty()
+    ? `<button class="btn y big" data-msg-save>${I('check', 20)} Save message</button><button type="button" class="linkbtn" data-msg-undo>Undo changes</button>`
+    : `<div class="saved">${I('check', 16)} Saved. Every call-out uses this message.</div>`);
+  const scriptHint = (t) => (pressRe.test(String(t || '')) ? 'The “press 1 / press 2” part is left out: the call always ends with it.'
+    : 'Just how the call starts. The time, place and “press 1” are added after it.');
+  /** After typing: update the preview and the Save button without redrawing (so the keyboard stays up). */
+  function msgSync() {
+    const says = $('#m-says'); if (says) says.textContent = `“${callWords(msgNow())}”`;
+    const h = $('#m-scripthint'); if (h) h.textContent = scriptHint(draft?.script);
+    const g = $('.msgtab ~ .go'); if (g) g.innerHTML = saveBar();
+  }
+  async function saveMsg() {
+    const out = await api('/snow/message', { body: draft });
+    data.message = out; data.place = draft.place.trim() || data.place;
+    draft = null;
+  }
+  function recorderBox(m) {
     if (rec.state === 'recording') {
       return `<div class="recbox on"><div class="recdot"></div><b class="rectime">${secsText(rec.secs)}</b><span class="hint">Recording… say your message, then Stop.</span>
         <button type="button" class="btn red big" data-rec-stop>${I('square', 18)} Stop</button></div>`;
     }
     if (rec.state === 'done') {
-      return `<div class="recbox"><audio controls src="${esc(rec.url)}" preload="auto"></audio>
+      return `<div class="recbox"><div class="hint">Listen back:</div><audio controls src="${esc(rec.url)}" preload="auto"></audio>
         <label class="field">Name it (optional)<input id="f-recname" maxlength="60" placeholder="e.g. Heavy snow, start early"></label>
         <div class="grid2"><button type="button" class="btn y" data-rec-save>${I('check', 16)} Use this</button><button type="button" class="btn ghost" data-rec-redo>Record again</button></div></div>`;
     }
     return `<div class="recbox">
-      ${recs.length ? `<div class="reclist">${recs.map((r) => `<div class="recrow ${form.recId === r.id ? 'on' : ''}">
-          <button type="button" class="recpick" data-rec-pick="${r.id}" aria-pressed="${form.recId === r.id}"><span class="tick">${form.recId === r.id ? I('check', 16) : ''}</span>
+      ${recs.length ? `<div class="hint">Pick one of your recordings, or record a new one.</div><div class="reclist">${recs.map((r) => `<div class="recrow ${m.recording_id === r.id ? 'on' : ''}">
+          <button type="button" class="recpick" data-rec-pick="${r.id}" aria-pressed="${m.recording_id === r.id}"><span class="tick">${m.recording_id === r.id ? I('check', 16) : ''}</span>
             <span class="pp-t"><b>${esc(r.name)}</b><small>${secsText(r.secs)}${r.created_by ? ` · ${esc(r.created_by)}` : ''}</small></span></button>
           <button type="button" class="iconbtn" data-rec-play="${r.id}" aria-label="Play ${esc(r.name)}">${I('play', 16)}</button>
           <button type="button" class="iconbtn" data-rec-del="${r.id}" aria-label="Delete ${esc(r.name)}">${I('trash', 16)}</button></div>`).join('')}</div>` : ''}
-      <button type="button" class="btn ${recs.length ? 'ghost' : 'y'} big" data-rec-start>${I('mic', 18)} ${recs.length ? 'Record a new one' : 'Record your message'}</button>
-      ${recs.length ? `<label class="switch"><input type="checkbox" id="f-recall" ${form.recAll ? 'checked' : ''}><span></span>My recording says it all (skip the start time and place)</label>
-        <div class="hint">${form.recAll ? 'They hear your recording, then "Say yes, or press 1".' : 'They hear your recording, then the start time and place in the call voice.'}</div>` : '<div class="hint">Up to a minute. Hold the phone like a call and speak clearly.</div>'}
+      <button type="button" class="btn ${recs.length ? 'ghost' : 'y'} big" data-rec-start>${I('mic', 18)} ${recs.length ? 'Record a new one' : 'Start recording'}</button>
+      <div class="hint">Hold the phone like a call and speak clearly. If you say the time and place yourself, turn off step 2.</div>
     </div>`;
   }
   /** Record from the microphone as 16 kHz 16-bit WAV (what the phone system plays). */
@@ -327,18 +391,6 @@
   function play(url) { if (player) player.pause(); player = new Audio(url); player.play().catch(() => toast('Tap play again')); }
 
   // ---------- the call voice ----------
-  /** The call voice, inside "Message & options": who reads the call, and a way to change it. */
-  function voiceRow() {
-    const v = data.voice || {};
-    const name = v.voice_id ? (v.voice_name || 'ElevenLabs voice') : 'Standard phone voice';
-    const state = v.voice_id && v.usual ? (v.recorded >= v.usual ? 'Ready' : `Getting ready: ${v.recorded} of ${v.usual} lines`) : '';
-    return `<div class="field">Call voice<div class="voicebox">
-      <div class="voicerow">${I('voice', 20)}<div class="pp-t"><b>${esc(name)}</b>${state ? `<small>${esc(state)}</small>` : ''}</div>
-        ${v.configured ? `<button type="button" class="btn ghost sm" data-voice-pick>Change</button>` : ''}</div>
-      ${v.configured ? `<button type="button" class="linkbtn" data-voice-hear>${I('play', 14)} Hear our call</button>`
-        : '<div class="hint">To choose a natural-sounding voice, the office adds an ElevenLabs key to the app.</div>'}
-    </div></div>`;
-  }
   async function voicePicker() {
     sheet('<h3>Call voice</h3><div class="hint">Loading the voices…</div>');
     const out = await api('/snow/voices');
@@ -578,7 +630,26 @@
         const out = await api('/snow/setup-text', { body: { ids } });
         toast(`Setup text sent to ${out.results.filter((r) => r.ok).length}`); await load(); return render();
       }
-      if (d.msg) { form.msg = d.msg; return render(); }
+      if (d.mk) {
+        draft.kind = d.mk;
+        if (d.mk === 'rec' && !draft.recording_id && recs[0]) draft.recording_id = recs[0].id;
+        return render();
+      }
+      if (d.msgSave !== undefined) {
+        t.disabled = true;
+        try { await saveMsg(); } finally { t.disabled = false; }
+        buzz(); toast('Message saved'); return render();
+      }
+      if (d.msgUndo !== undefined) { draft = null; return render(); }
+      if (d.msgHear !== undefined) {
+        t.disabled = true; const label = t.innerHTML; t.textContent = 'Getting it…';
+        try {
+          const res = await fetch('/api/snow/voice/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: callWords(msgNow()) }) });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not play it');
+          play(URL.createObjectURL(await res.blob()));
+        } finally { t.disabled = false; t.innerHTML = label; }
+        return;
+      }
       if (d.recStart !== undefined) { await startRecording(); return; }
       if (d.recStop !== undefined) { rec.stop?.(); return; }
       if (d.recRedo !== undefined) { rec.state = 'idle'; await startRecording(); return; }
@@ -588,14 +659,17 @@
         const res = await fetch(`/api/snow/recordings?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: rec.blob });
         const out = await res.json().catch(() => ({}));
         if (!res.ok) { t.disabled = false; throw new Error(out.error || 'Could not save it'); }
-        recs = out; form.recId = recs[0]?.id || ''; rec.state = 'idle'; toast('Saved: this call-out plays your recording'); return render();
+        recs = out; rec.state = 'idle';
+        draft = { ...msgNow(), kind: 'rec', recording_id: recs[0]?.id || '' };
+        await saveMsg(); toast('Saved. Calls now start with your recording.'); return render();
       }
-      if (d.recPick) { form.recId = d.recPick; return render(); }
+      if (d.recPick) { draft.recording_id = d.recPick; return render(); }
       if (d.recPlay) return play(`/voice/rec/${encodeURIComponent(d.recPlay)}.wav`);
       if (d.recDel) {
         if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.classList.add('sure'); toast('Tap the bin again to delete it'); return; }
         recs = await api(`/snow/recordings/${encodeURIComponent(d.recDel)}/remove`, { method: 'POST' });
-        if (form.recId === d.recDel) form.recId = recs[0]?.id || '';
+        if (draft?.recording_id === d.recDel) draft.recording_id = recs[0]?.id || '';
+        data.message = (await api('/snow')).message; // if it was the saved one, calls go back to the usual message
         return render();
       }
       if (d.voicePick !== undefined) return voicePicker();
@@ -604,16 +678,7 @@
         await api('/snow/voice', { body: { voice_id: d.voiceUse, name: d.voiceName, record: true } });
         closeSheet(); toast(d.voiceUse ? `Voice changed to ${d.voiceName}. Getting it ready for the calls…` : 'Using the standard phone voice');
         await load(); render();
-        if (d.voiceUse) setTimeout(() => load().then(() => { if (view === 'call' && rec.state !== 'recording') render(); }).catch(() => {}), 20000);
-        return;
-      }
-      if (d.voiceHear !== undefined) {
-        t.disabled = true; const label = t.innerHTML; t.textContent = 'Getting it…';
-        try {
-          const res = await fetch('/api/snow/voice/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not play it');
-          play(URL.createObjectURL(await res.blob()));
-        } finally { t.disabled = false; t.innerHTML = label; }
+        if (d.voiceUse) setTimeout(() => load().then(() => { if (view === 'message' && rec.state !== 'recording' && !msgDirty()) render(); }).catch(() => {}), 20000);
         return;
       }
       if (d.shRange) { hist.range = d.shRange; hist.data = null; return render(); }
@@ -629,13 +694,13 @@
   });
   document.addEventListener('input', (e) => {
     const id = e.target.id;
-    if (id === 'f-place') form.place = e.target.value; else if (id === 'f-note') form.note = e.target.value; else if (id === 'f-script') form.script = e.target.value;
-    else if (id === 'f-notify') form.notify = e.target.value; else return;
-    const says = $('#f-says'); if (says) says.innerHTML = `<b>They'll hear</b>“${esc(callWords())}”`;
+    if (id === 'm-script' || id === 'm-place') { draft[id === 'm-script' ? 'script' : 'place'] = e.target.value; return msgSync(); }
+    if (id === 'f-note') form.note = e.target.value; else if (id === 'f-notify') form.notify = e.target.value; else return;
+    const says = $('#f-says'); if (says) says.textContent = `“${callWords()}”`;
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'f-now') { form.now = e.target.checked; render(); }
-    if (e.target.id === 'f-recall') { form.recAll = e.target.checked; render(); }
+    if (e.target.id === 'm-details') { draft.details = e.target.checked; render(); }
     if (e.target.name === 'crews' && e.target.closest('#rp')) e.target.closest('label').classList.toggle('on', e.target.checked);
   });
   document.addEventListener('submit', async (e) => {

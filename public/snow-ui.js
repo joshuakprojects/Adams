@@ -54,9 +54,12 @@
   const punct = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
   function callWords() {
     const p = data.phrases || { intro: '', press: 'Say yes, or press 1. Say no, or press 2.' };
-    const script = form.script.replace(/\s+/g, ' ').trim();
+    const script = form.script.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((x) => !/\bpress\s*(?:1|2|one|two)\b/i.test(x)).join(' ').trim();
     const note = form.note.trim();
-    return [script ? punct(script) : (p.intros?.[form.crew] || p.intro), `Start at ${sayHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`, ...(note ? [punct(note)] : []), p.press].join(' ');
+    // Left empty: the message saved on the phone app's Message tab (the usual one, their own words, or their recording).
+    const m = script ? { kind: 'type', details: true } : (data.message || { kind: 'usual', details: true });
+    const opening = script ? punct(script) : m.kind === 'rec' ? '[the recorded message]' : m.kind === 'type' && m.script ? punct(m.script) : (p.intros?.[form.crew] || p.intro);
+    return [opening, ...(m.details ? [`Start at ${sayHm(form.time)}.`, `Report to ${form.place.trim() || 'the yard'}.`, ...(note ? [punct(note)] : [])] : []), p.press].join(' ');
   }
   const saysHtml = () => `<span class="muted">They'll hear:</span> “${esc(callWords())}”`;
   const refreshSays = () => { const el = root && root.querySelector('#sn-says'); if (el) el.innerHTML = saysHtml(); };
@@ -215,7 +218,7 @@
       <div class="sn-step"><span class="sn-n">3</span><div class="sn-body"><div class="sn-q">Where?</div>
         <input class="sn-input" id="sn-place" value="${esc(form.place)}" maxlength="120" aria-label="Where to report">
         <input class="sn-input" id="sn-note" value="${esc(form.note)}" maxlength="160" placeholder="Anything else to say? (optional) e.g. Downtown route first" aria-label="Note"></div></div>
-      <div class="sn-step"><span class="sn-n">✎</span><div class="sn-body"><div class="sn-q">What the call says <span class="muted small">· leave it empty for the usual</span></div>
+      <div class="sn-step"><span class="sn-n">✎</span><div class="sn-body"><div class="sn-q">What the call says <span class="muted small">· leave it empty for the saved message</span></div>
         <textarea class="sn-input sn-script" id="sn-script" rows="2" maxlength="300" placeholder="${esc((data.phrases || {}).intros?.[form.crew] || (data.phrases || {}).intro || '')}" aria-label="Your own opening for the call">${esc(form.script)}</textarea>
         <div class="sn-says" id="sn-says">${saysHtml()}</div>
         <div class="muted small">The start time, the place and “Say yes or press 1, say no or press 2” are always added, so the answers still work.</div></div></div>

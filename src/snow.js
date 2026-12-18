@@ -29,6 +29,15 @@ function heard(text) {
 }
 
 // The crews, each called on its own: plowers come in earliest. start: the usual start time.
+/**
+ * Their own words for the opening: one line, and without "press 1 / press 2" (the call always ends with that,
+ * so typing it too would have it said twice).
+ */
+function cleanScript(text) {
+  const one = String(text || '').replace(/\s+/g, ' ').trim();
+  const kept = one.split(/(?<=[.!?])\s+/).filter((x) => !/\bpress\s*(?:1|2|one|two)\b/i.test(x));
+  return kept.join(' ').trim().slice(0, 300);
+}
 const CREWS = {
   plow: { name: 'Plowers', one: 'plower', start: '03:00' },
   backup: { name: 'Back-up plows', one: 'back-up plow', start: '03:00' },
@@ -146,10 +155,11 @@ function createSnow(db, {
     if (startAt.getTime() < now().getTime() - 60 * 60e3) throw new SnowError('That start time has already passed');
     const place = String(input.place || '').trim().slice(0, 120) || 'the yard';
     const note = String(input.note || '').trim().slice(0, 160);
-    const script = String(input.script || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const script = cleanScript(input.script);
     const recordingId = String(input.recording_id || '');
     if (recordingId && !(await db.get('SELECT id FROM snow_recordings WHERE id = ?', recordingId))) throw new SnowError('That recording was deleted: record it again');
-    const recordingAll = recordingId && input.recording_all ? 1 : 0;
+    // Leave out "Start at 4 AM. Report to the yard." (their own words or recording say it already).
+    const recordingAll = input.details === false || input.recording_all ? 1 : 0;
     const mode = input.mode === 'now' ? 'now' : 'ahead';
     const need = Math.max(0, Math.min(99, Math.round(Number(input.need) || 0)));
     const notify = [...new Set((Array.isArray(input.notify) ? input.notify : String(input.notify || '').split(/[\n,;]+/)).map(sms.normalizePhone).filter(Boolean))].slice(0, 5);
@@ -229,6 +239,33 @@ function createSnow(db, {
     await db.run("UPDATE snow_calls SET cleared_at = datetime('now') WHERE id = ?", call.id);
     return { ok: true };
   }
+  /**
+   * The call message, saved on the Message tab and used for every call-out until it's changed:
+   * { kind: 'usual' | 'type' | 'rec', script, recording_id, details }. details: say the start time and place.
+   */
+  async function savedMessage() {
+    let m = {};
+    try { m = JSON.parse((await db.get('SELECT value FROM settings WHERE key = ?', 'snow_message'))?.value || '{}'); } catch { /* fall back to the usual */ }
+    const out = { kind: ['usual', 'type', 'rec'].includes(m.kind) ? m.kind : 'usual', script: cleanScript(m.script), recording_id: String(m.recording_id || ''), details: m.details !== false };
+    if (out.recording_id && !(await db.get('SELECT id FROM snow_recordings WHERE id = ?', out.recording_id))) out.recording_id = '';
+    if (out.kind === 'rec' && !out.recording_id) out.kind = 'usual';
+    if (out.kind === 'type' && !out.script) out.kind = 'usual';
+    return out;
+  }
+  async function saveMessage(input = {}) {
+    const kind = ['usual', 'type', 'rec'].includes(input.kind) ? input.kind : 'usual';
+    const script = cleanScript(input.script);
+    const recordingId = String(input.recording_id || '');
+    if (kind === 'type' && !script) throw new SnowError('Type the words for the start of the call');
+    if (kind === 'rec' && !(recordingId && await db.get('SELECT id FROM snow_recordings WHERE id = ?', recordingId))) throw new SnowError('Record your message first, or pick one of your recordings');
+    const m = { kind, script, recording_id: recordingId, details: input.details !== false };
+    await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'snow_message', JSON.stringify(m));
+    if (typeof input.place === 'string' && input.place.trim()) {
+      await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'snow_place', input.place.trim().slice(0, 120));
+    }
+    return savedMessage();
+  }
+
   /** Delete a finished call-out for good (a test call, or one started by mistake): it leaves the history too. */
   async function removeCall(id) {
     const call = await db.get('SELECT id, status FROM snow_calls WHERE id = ?', Number(id));
@@ -251,9 +288,10 @@ function createSnow(db, {
   // How the texts name the call-out: "SNOW CALL" for shovellers, "PLOW CALL", "SANDING CALL".
   const callWord = (c) => ({ plow: 'PLOW CALL', backup: 'PLOW CALL', sander: 'SANDING CALL' }[crewOf(c.crew)] || 'SNOW CALL');
   const parts = (c) => ({
-    // With their own recording: it is played first (see speech), in place of the opening, or of everything but "press 1".
-    main: c.recording_id && c.recording_all ? [PHRASES.press]
-      : [...(c.recording_id ? [] : [c.script ? PHRASES.script(c.script) : PHRASES.intros[crewOf(c.crew)]]), PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : []), PHRASES.press],
+    // How it starts (the usual opening, their own words, or their recording, played first: see speech),
+    // then the start time and place (unless they turned that off), then always "Say yes, or press 1…".
+    main: [...(c.recording_id ? [] : [c.script ? PHRASES.script(c.script) : PHRASES.intros[crewOf(c.crew)]]),
+      ...(c.recording_all ? [] : [PHRASES.start(c.start_time), PHRASES.place(c.place), ...(c.note ? [PHRASES.note(c.note)] : [])]), PHRASES.press],
     coming: [PHRASES.coming, PHRASES.start(c.start_time), PHRASES.place(c.place)],
     not_coming: [PHRASES.not_coming],
     not_needed: [PHRASES.not_needed],
@@ -714,8 +752,8 @@ function createSnow(db, {
       + 'Then make it a Favourite so the call rings through Do Not Disturb at night.' };
   }
 
-  return { removeCall, saveRecording, listRecordings, removeRecording, recordingData, reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
+  return { savedMessage, saveMessage, removeCall, saveRecording, listRecordings, removeRecording, recordingData, reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice, live: () => live };
 }
 
-module.exports = { createSnow, zonedTime, sayTime, SnowError, CREWS, heard };
+module.exports = { cleanScript, createSnow, zonedTime, sayTime, SnowError, CREWS, heard };

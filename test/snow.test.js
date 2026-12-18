@@ -554,3 +554,22 @@ test('a finished call-out can be deleted (a test call): it leaves the history', 
   assert.equal(h.people.reduce((n, p) => n + p.called, 0), 0);
   await assert.rejects(() => snow.removeCall(c.id), /No such/);
 });
+
+test('the saved message: their own words lose a typed "press 1", and the time and place can be left out', async (t) => {
+  const { cleanScript } = require('../src/snow');
+  assert.equal(cleanScript('Are you able to come in for snow removal? Say yes or, press 1. Say no or, press 2.'), 'Are you able to come in for snow removal?');
+  assert.equal(cleanScript('  Big   storm tonight. '), 'Big storm tonight.');
+  const { snow, at, calls } = await setup(t);
+  assert.deepEqual(await snow.savedMessage(), { kind: 'usual', script: '', recording_id: '', details: true });
+  await assert.rejects(() => snow.saveMessage({ kind: 'type', script: 'Press 1 for yes.' }), /Type the words/);
+  await assert.rejects(() => snow.saveMessage({ kind: 'rec', recording_id: 'nope' }), /Record your message first/);
+  const saved = await snow.saveMessage({ kind: 'type', script: 'Big storm, we need everyone at 3. Press 1 for yes.', details: false, place: 'the shop' });
+  assert.deepEqual(saved, { kind: 'type', script: 'Big storm, we need everyone at 3.', recording_id: '', details: false });
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', script: saved.script, details: false }, 'Night Guy');
+  at('2026-12-03T08:00:00Z');
+  await snow.tick();
+  const twiml = await snow.voiceTwiml(calls[0].url.split('/').pop());
+  assert.match(twiml, />Big storm, we need everyone at 3\. Say yes, or press 1\. Say no, or press 2\.</);
+  assert.doesNotMatch(twiml, /Start at|Report to/);
+  await snow.cancel(c.id);
+});
