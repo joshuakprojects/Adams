@@ -363,6 +363,12 @@
       if (d.shAlltop) hist.allTop = !hist.allTop;
       return render();
     }
+    const del = t.closest('[data-sh-del]');
+    if (del) {
+      if (!confirm('Delete this call-out for good? It comes out of the history and the counts.')) return;
+      await api(`/snow/${del.dataset.shDel}/delete`, { method: 'POST' }).then(() => toast('Call-out deleted')).catch((err) => toast(err.message));
+      hist.data = null; render(); await loadHistory().catch((err) => toast(err.message)); return render();
+    }
     const mk = t.closest('[data-sh-mark]');
     if (mk) { return markMenu(mk); }
     const mm = t.closest('[data-mark-act]');

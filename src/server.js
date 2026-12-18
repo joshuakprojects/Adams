@@ -697,7 +697,8 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
   api.get('/snow/report', needSnow, json(() => snow.reportSettings()));
   api.post('/snow/report', need('dispatcher'), json((req) => snow.saveReportSettings(req.body || {})));
   api.post('/snow/report/send', need('dispatcher'), json(() => snow.sendReport()));
-  api.get('/snow/history', needSnow, json((req) => snow.history(snowRange(req))));
+  api.get('/snow/history', needSnow, json(async (req) => ({ ...(await snow.history(snowRange(req))), can_delete: can(req.user, 'dispatcher') })));
+  api.post('/snow/:id/delete', need('dispatcher'), json((req) => snow.removeCall(req.params.id)));
   api.get('/snow/history.csv', needSnow, h(async (req, res) => {
     const r = snowRange(req);
     res.set('Content-Disposition', `attachment; filename="snow-calls-${r.from}-to-${r.to}.csv"`).type('text/csv').send(await snow.historyCsv(r));

@@ -229,6 +229,18 @@ function createSnow(db, {
     await db.run("UPDATE snow_calls SET cleared_at = datetime('now') WHERE id = ?", call.id);
     return { ok: true };
   }
+  /** Delete a finished call-out for good (a test call, or one started by mistake): it leaves the history too. */
+  async function removeCall(id) {
+    const call = await db.get('SELECT id, status FROM snow_calls WHERE id = ?', Number(id));
+    if (!call) throw new SnowError('No such snow call', 404);
+    if (!['done', 'cancelled'].includes(call.status)) throw new SnowError('That call-out is still running: cancel it first');
+    await db.tx(async (t) => {
+      await t.run('DELETE FROM snow_call_people WHERE call_id = ?', call.id);
+      await t.run('DELETE FROM snow_audio WHERE call_id = ?', call.id);
+      await t.run('DELETE FROM snow_calls WHERE id = ?', call.id);
+    });
+    return { ok: true };
+  }
   async function recent(limit = 5) {
     return db.all('SELECT id, day, start_time, place, status, created_at FROM snow_calls ORDER BY id DESC LIMIT ?', limit);
   }
@@ -702,7 +714,7 @@ function createSnow(db, {
       + 'Then make it a Favourite so the call rings through Do Not Disturb at night.' };
   }
 
-  return { saveRecording, listRecordings, removeRecording, recordingData, reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
+  return { removeCall, saveRecording, listRecordings, removeRecording, recordingData, reportSettings, saveReportSettings, reportText, sendReport, runReport, listShovelers, saveShoveler, removeShoveler, start, current, running, last, lastByCrew, history, historyCsv, clear, get, recent, tick, voiceTwiml, voiceAnswer, voiceStatus, handleReply, act, cancel, sayTime,
     audio, contactCard, sendSetupText, voiceFrom: () => voiceFrom, voice, live: () => live };
 }
 

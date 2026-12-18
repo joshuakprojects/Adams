@@ -541,3 +541,16 @@ test('the overnight login can record a message and pick the call voice', async (
   assert.equal((await fetch(`${base}/voice/rec/nope.wav`)).status, 404);
   assert.equal((await api(`/snow/recordings/${saved.data[0].id}/remove`, {})).data.length, 0);
 });
+
+test('a finished call-out can be deleted (a test call): it leaves the history', async (t) => {
+  const { snow } = await setup(t);
+  const c = await snow.start({ day: '2026-12-03', time: '04:00', place: 'the yard' }, 'Josh');
+  await assert.rejects(() => snow.removeCall(c.id), /still running/);
+  await snow.cancel(c.id);
+  assert.equal((await snow.history({ from: '2026-12-01', to: '2026-12-05' })).calls.length, 1);
+  assert.deepEqual(await snow.removeCall(c.id), { ok: true });
+  const h = await snow.history({ from: '2026-12-01', to: '2026-12-05' });
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.people.reduce((n, p) => n + p.called, 0), 0);
+  await assert.rejects(() => snow.removeCall(c.id), /No such/);
+});
