@@ -2,7 +2,7 @@
  * Snow call-outs: the overnight person presses one button and every shoveler is phoned (and texted) at their own
  * call-ahead time before the start, e.g. start 4:00 AM → Bob (60 min ahead) is called at 3:00, Sue (30 min) at 3:30.
  *
- * The call is a voice through Twilio: "Wakey wakey, eggs and bakey! Are you available to shovel this morning? Start at
+ * The call is a voice through Twilio: "This is Adams Brothers calling, are you available for snow removal? Start at
  * 4 AM. Report to the yard. Say yes or press 1. Say no or press 2." The dispatcher can type their own opening instead (script) Saying yes / no or pressing a key (or texting back 1 / 2) marks them coming or not. No answer: called again
  * 5 minutes later, up to 3 calls. Each person also gets a text with the details. When everyone is done, the
  * results are texted to the numbers given when the call-out started.

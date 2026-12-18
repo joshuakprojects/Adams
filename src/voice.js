@@ -26,13 +26,13 @@ function sayTime(hm) {
 /** The lines a snow call says, in parts (each part is its own recording, so the common ones are reused). */
 const PHRASES = {
   // The usual opening. The dispatcher can type their own for one call-out (script), read in its place.
-  intro: 'Wakey wakey, eggs and bakey! Are you available to shovel this morning?',
+  intro: 'This is Adams Brothers calling, are you available for snow removal?',
   // The usual opening for each crew (see CREWS in src/snow.js).
   intros: {
-    shovel: 'Wakey wakey, eggs and bakey! Are you available to shovel this morning?',
-    plow: 'Wakey wakey, eggs and bakey! Are you available to plow this morning?',
-    backup: 'Wakey wakey, eggs and bakey! Are you available to plow this morning?',
-    sander: 'Wakey wakey, eggs and bakey! Are you available to sand this morning?',
+    shovel: 'This is Adams Brothers calling, are you available for snow removal?',
+    plow: 'This is Adams Brothers calling, are you available for snow removal?',
+    backup: 'This is Adams Brothers calling, are you available for snow removal?',
+    sander: 'This is Adams Brothers calling, are you available for snow removal?',
   },
   script: (text) => (/[.!?]$/.test(text) ? text : `${text}.`),
   start: (hm) => `Start at ${sayTime(hm)}.`,
@@ -59,7 +59,9 @@ function createVoice(db, { key = process.env.ELEVENLABS_API_KEY || '', fetchImpl
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       const msg = body.detail?.message || body.detail || `HTTP ${res.status}`;
-      throw new VoiceError(`ElevenLabs: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`, res.status === 401 ? 401 : 502);
+      // Never pass on ElevenLabs' 401: the app would take it as being logged out of Adams Bros.
+      if (res.status === 401) throw new VoiceError(`The ElevenLabs key was refused (${typeof msg === 'string' ? msg : 'check ELEVENLABS_API_KEY'})`, 400);
+      throw new VoiceError(`ElevenLabs: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`, 502);
     }
     return res;
   }
@@ -121,11 +123,13 @@ function createVoice(db, { key = process.env.ELEVENLABS_API_KEY || '', fetchImpl
     const fixed = [...new Set([...Object.values(PHRASES).filter((p) => typeof p === 'string'), ...Object.values(PHRASES.intros)])];
     return [...fixed, ...USUAL_TIMES.map(PHRASES.start), ...places.filter(Boolean).map(PHRASES.place)];
   }
-  async function recordUsual(places = []) {
+  /** Record the usual lines that aren't yet (at most `max` of them this time, so each request stays short). */
+  async function recordUsual(places = [], max = Infinity) {
     if (!(await chosen()).voice_id) throw new VoiceError('Pick a voice first');
     let made = 0;
     let chars = 0;
     for (const line of usualLines(places)) {
+      if (made >= max) break;
       if (await clip(line)) continue;
       await ensure(line);
       made++;
