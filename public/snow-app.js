@@ -279,7 +279,7 @@
       ${sec('2. Then the time and place')}
       <div class="card">
         <label class="switch"><input type="checkbox" id="m-details" ${m.details ? 'checked' : ''}><span></span>Say the start time and where to report</label>
-        ${m.details ? `<div class="hint">“Start at ${esc(shortHm(form.time))}. Report to …” The time is each call-out's start time.</div>
+        ${m.details ? `<div class="hint">“Start at ${esc(shortHm(form.time))}. Report to …” The time is each call-out's own start time: each crew hears theirs.</div>
           <label class="field">Where they report<input id="m-place" value="${esc(m.place)}" maxlength="120"></label>`
         : '<div class="hint">Off: make sure your message says when to start and where to go.</div>'}
       </div>
@@ -289,7 +289,7 @@
       <div class="card"><div class="voicerow">${I('voice', 22)}<div class="pp-t"><b>${esc(voiceName())}</b><small id="v-state">${voiceState()}</small></div>
         ${v.configured ? '<button type="button" class="btn ghost sm" data-voice-pick>Change</button>' : ''}</div>
         ${v.configured ? '' : '<div class="hint">To choose a natural-sounding voice, the office adds an ElevenLabs key to the app.</div>'}</div>
-      ${sec("They'll hear")}
+      ${sec("They'll hear", `<span class="sec-note">e.g. ${esc(crewName(form.crew).toLowerCase())}, start ${esc(shortHm(form.time))}</span>`)}
       <div class="card"><div class="says" id="m-says">“${esc(callWords(m))}”</div>${hear}</div>
       </div>
       <div class="go">${saveBar()}</div>`;
