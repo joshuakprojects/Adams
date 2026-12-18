@@ -654,6 +654,7 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     current: await snow.current(), last: await snow.last(), shovelers: await snow.listShovelers({ all: true }),
     recent: await snow.recent(5), notify: JSON.parse((await db.get('SELECT value FROM settings WHERE key = ?', 'snow_notify'))?.value || '[]'),
     place: (await db.get('SELECT value FROM settings WHERE key = ?', 'snow_place'))?.value || '',
+    message: await snow.savedMessage(),
     number: sms.prettyPhone(snow.voiceFrom()),
     phrases: { intro: require('./voice').PHRASES.intro, intros: require('./voice').PHRASES.intros, press: require('./voice').PHRASES.press },
     voice: { configured: voice.configured, ...(await voice.chosen()), ...(await voice.library(await usualPlaces())) } })));
@@ -677,12 +678,20 @@ function createApp({ db, dispatch, fetchMedia = fetchTwilioMedia, intakeKey = co
     const buf = await voice.speak(text, req.body?.voice_id || null);
     res.type('audio/mpeg').send(buf);
   }));
+  // The call message (Message tab): how the call starts, whether to say the time and place.
+  api.post('/snow/message', needSnow, json((req) => snow.saveMessage(req.body || {})));
   // Their own recorded message (WAV from the phone app).
   api.get('/snow/recordings', needSnow, json(() => snow.listRecordings()));
   api.post('/snow/recordings', needSnow, express.raw({ type: () => true, limit: '3mb' }), json((req) => snow.saveRecording(req.body, String(req.query.name || ''), req.user.name || req.user.email)));
   api.post('/snow/recordings/:id/remove', needSnow, json((req) => snow.removeRecording(req.params.id)));
   api.post('/snow/start', needSnow, json(async (req) => {
-    const out = await snow.start(req.body || {}, req.user.name || req.user.email);
+    const body = { ...(req.body || {}) };
+    // No message given (the desktop with its box left empty): the saved one from the Message tab.
+    if (!String(body.script || '').trim() && body.recording_id === undefined && body.details === undefined) {
+      const m = await snow.savedMessage();
+      Object.assign(body, { script: m.kind === 'type' ? m.script : '', recording_id: m.kind === 'rec' ? m.recording_id : '', details: m.details });
+    }
+    const out = await snow.start(body, req.user.name || req.user.email);
     const remember = (k, v) => db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, v);
     await remember('snow_notify', JSON.stringify(out.notify));
     await remember('snow_place', out.place);

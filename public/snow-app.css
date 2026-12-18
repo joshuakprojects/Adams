@@ -54,7 +54,7 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .pulse::after { animation: none; } }
 
 /* bottom tab bar: floating */
-.sa-tabs { position: fixed; left: 12px; right: 12px; bottom: calc(10px + var(--safe-b)); z-index: 30; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;
+.sa-tabs { position: fixed; left: 12px; right: 12px; bottom: calc(10px + var(--safe-b)); z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px;
   background: color-mix(in srgb, var(--s1) 88%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
   border: 1px solid var(--line); border-radius: 24px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.35); max-width: 520px; margin: 0 auto; }
 .sa-tabs button { position: relative; background: none; border: 0; padding: 7px 2px 5px; display: grid; justify-items: center; gap: 3px; color: var(--mut); border-radius: 18px; min-height: 58px;
@@ -294,3 +294,31 @@ details.more[open] summary::after { transform: rotate(-135deg); margin-top: 4px;
 .snow-app .sh-del { color: var(--no); }
 .snow-app .sh-del.sure { background: var(--no); color: #fff; border-color: transparent; }
 .setupline { display: grid; gap: 6px; padding-top: 4px; }
+
+/* The Message tab */
+.msgtab .lead { color: var(--mut); font-size: 14.5px; margin: 4px 2px 0; line-height: 1.45; }
+.msgopts { display: grid; gap: 8px; }
+.msgopt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--s2); border: 2px solid transparent; border-radius: 16px;
+  padding: 12px 14px; color: var(--text); font: inherit; cursor: pointer; }
+.msgopt .pp-t b { white-space: normal; }
+.msgopt small { color: var(--mut); white-space: normal; line-height: 1.35; }
+.msgopt .radio { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--mut2); display: grid; place-items: center; }
+.msgopt.on { border-color: var(--y); }
+.msgopt.on .radio { border-color: var(--y); }
+.msgopt.on .radio::after { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--y); }
+.msgedit { display: grid; gap: 6px; padding: 2px 2px 6px; }
+.msgedit textarea { width: 100%; }
+.says.lock { margin: 0; }
+.msgtab .card > .btn { margin-top: 10px; width: 100%; }
+.go .saved { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 14px; border-radius: 16px; background: var(--okbg); color: var(--ok); font-weight: 700; }
+.go .linkbtn { justify-self: center; }
+.msgcard { display: grid; gap: 8px; width: 100%; text-align: left; color: var(--text); font: inherit; cursor: pointer; border: 0; }
+.msgcard .msgtop { display: flex; align-items: center; gap: 8px; }
+.msgcard .msgtop > .i { color: var(--y); flex: none; }
+.msgcard .msgtop b { flex: 1; min-width: 0; }
+.msgcard .msgchange { display: inline-flex; align-items: center; color: var(--y); font-weight: 700; font-size: 15px; }
+.msgcard .says { margin: 0; }
+.msgcard .msgvoice { display: flex; align-items: center; gap: 6px; color: var(--mut); }
+@media (prefers-color-scheme: light) { .msgcard .msgchange, .msgcard .msgtop > .i { color: var(--blue); } }
+.msgedit textarea { font-size: 16.5px; color: var(--text); border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--s2); resize: vertical; min-height: 84px; }
+.msgedit textarea:focus { outline: 0; border-color: var(--y); box-shadow: 0 0 0 3px color-mix(in srgb, var(--y) 25%, transparent); }
